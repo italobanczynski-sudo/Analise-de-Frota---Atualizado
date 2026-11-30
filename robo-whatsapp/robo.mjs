@@ -228,7 +228,7 @@ async function enviarUm(dia, nome) {
 // Comunicado: uma imagem (com legenda opcional) para todos os condutores com telefone de UM cliente, menos os
 // desligados. Não mexe nas Mensagens do dia. Quem já recebeu fica em logs/comunicado-<imagem>.json (só nomes):
 // rodar de novo continua de onde parou e não manda duas vezes.
-async function comunicado(nomeCliente, arqImagem, legenda) {
+async function comunicado(nomeCliente, arqImagem, legenda, waAberto = null) {
   const sem = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
   if (!sem(nomeCliente) || !arqImagem) throw new Error('Uso: node robo.mjs comunicado "Nome do cliente" caminho/da/imagem.png ["legenda"]');
   const imagem = path.resolve(arqImagem);
@@ -242,10 +242,11 @@ async function comunicado(nomeCliente, arqImagem, legenda) {
   const fila = destinatariosComunicado(condutores, ja);
   const semTel = condutores.filter((x) => !x.telefone && !x.desligado).length, desl = condutores.filter((x) => x.desligado).length;
   log(`comunicado ${path.basename(imagem)} para ${c.nome}: ${fila.length} para enviar${ja.size ? `, ${ja.size} já receberam` : ''}${semTel ? `, ${semTel} sem telefone` : ''}${desl ? `, ${desl} desligado(s) fora` : ''}`);
-  if (MODO === 'teste-comunicado') { fila.forEach((x) => log(`  [teste] mandaria para ${x.motorista} (${mascarar(x.telefone)})`)); return; }
+  if (MODO === 'teste-comunicado' || MODO === 'teste') { fila.forEach((x) => log(`  [teste] mandaria para ${x.motorista} (${mascarar(x.telefone)})`)); return; }
+  if (!fila.length) return;
   const { default: wweb } = await import('whatsapp-web.js');
   const midia = wweb.MessageMedia.fromFilePath(imagem);
-  const wa = await abrirWhatsAppComRetentativa();
+  const wa = waAberto || await abrirWhatsAppComRetentativa();
   let n = 0, erros = 0;
   try {
     for (const x of fila.slice(0, CFG.maxPorDia)) {
@@ -264,10 +265,23 @@ async function comunicado(nomeCliente, arqImagem, legenda) {
       await dormir(pausaAleatoria(CFG.pausaMin, CFG.pausaMax));
     }
   } finally {
-    await dormir(8000);
-    await wa.fechar();
+    if (!waAberto) { await dormir(8000); await wa.fechar(); }
   }
   log(`== fim do comunicado: ${n} enviado(s)${erros ? `, ${erros} com erro` : ''}${fila.length > CFG.maxPorDia ? `; ${fila.length - CFG.maxPorDia} ficaram para a próxima rodada (MAX_POR_DIA)` : ''}`);
+}
+
+// Comunicados programados (comunicados/programados.json, vai no Git): a rodada diária manda cada um a partir do dia
+// marcado, antes das Mensagens do dia. Quem já recebeu fica registrado: nas rodadas seguintes não repete.
+//   [{ "cliente": "Caju", "imagem": "caju.png", "a_partir": "2026-12-01", "legenda": "" }]
+async function comunicadosProgramados(wa) {
+  const arq = path.join(AQUI, 'comunicados', 'programados.json');
+  if (!fs.existsSync(arq)) return;
+  const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  for (const p of JSON.parse(fs.readFileSync(arq, 'utf8'))) {
+    if (p.a_partir && hoje < p.a_partir) continue;
+    try { await comunicado(p.cliente, path.join(AQUI, 'comunicados', p.imagem), p.legenda || '', wa); }
+    catch (e) { log(`comunicado ${p.imagem} (${p.cliente}) não enviado: ${e.message}`); }
+  }
 }
 
 async function principal() {
@@ -285,6 +299,7 @@ async function principal() {
   if (MODO === 'enviar-um') return enviarUm(dia, process.argv[3]);
   if (MODO === 'comunicado' || MODO === 'teste-comunicado') return comunicado(process.argv[3], process.argv[4], process.argv[5]);
   const wa = MODO === 'teste' ? null : await abrirWhatsAppComRetentativa();
+  await comunicadosProgramados(wa);
   const feitos = new Set(), conta = { n: 0, enviadas: [], erros: [], pendentes: [], semTelefone: 0 };
   try {
     for (;;) {

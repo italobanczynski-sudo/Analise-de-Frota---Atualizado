@@ -32,4 +32,14 @@ node robo.mjs comunicado "Caju" comunicados/imagem.png ["legenda"]  # envia
 
 - O nome do cliente pode ser só um pedaço dele, desde que case com um cliente só.
 - Quem já recebeu fica em `logs/comunicado-<imagem>-<cliente>.json` (só nomes): rodar de novo continua de onde parou, sem mandar duas vezes.
-- Mesmas pausas e mesmo limite por rodada (`MAX_POR_DIA`) do envio diário. As imagens ficam em `comunicados/`, fora do Git.
+- Mesmas pausas e mesmo limite por rodada (`MAX_POR_DIA`) do envio diário. As imagens ficam em `comunicados/`.
+
+### Comunicado programado (sem acessar o computador do robô)
+
+Coloque a imagem em `comunicados/` e uma linha em `comunicados/programados.json`:
+
+```json
+[{ "cliente": "Caju", "imagem": "caju-whatsapp-01-12-2026.png", "a_partir": "2026-12-01", "legenda": "" }]
+```
+
+Na rodada diária (08:00), a partir do dia marcado, o robô manda o comunicado antes das Mensagens do dia. Quem já recebeu fica em `logs/`, então as rodadas seguintes não repetem. Precisa que o computador do robô esteja com o código atualizado (`git pull`).

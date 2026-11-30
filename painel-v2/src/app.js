@@ -319,6 +319,7 @@ function bind(){
     const el=e.target.closest('[data-chg]');if(!el)return;const k=el.dataset.chg;
     if(k==='drv-sort'){S.u.drvSort=el.value;go()}
     else if(k==='msg-drv'){S.u.msgDrv=el.value;go()}
+    else if(k==='est-conta'){S.u.estConta=el.value;go()}
     else if(k==='evo-metric'){S.u.evoMetric=el.value;go()}
     else if(k==='day-metric'){S.u.dayMetric=el.value;refreshDetail()}
     else if(k==='msg-day'){if(el.value){S.u.msgDay=el.value>TODAY?TODAY:el.value;go()}}

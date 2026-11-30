@@ -20,3 +20,16 @@ Todo dia às 08:00 manda a análise de ontem (Mensagens do dia) a cada motorista
 - O que aconteceu fica em `logs/AAAA-MM-DD.log` (telefones mascarados).
 - O computador precisa estar ligado e com internet. Se o WhatsApp desconectar o aparelho (ex.: celular sem abrir o WhatsApp por 14 dias), rode `npm run parear` de novo.
 - Para enviar agora, sem esperar o horário: `npm run enviar`. Para tirar o agendamento: `Unregister-ScheduledTask -TaskName "Robo WhatsApp Gobrax" -Confirm:$false`.
+
+## Comunicado com imagem para os condutores de um cliente
+
+Manda uma imagem (com legenda opcional) a todos os condutores **com telefone** de um cliente, menos os **desligados**. Não mexe nas Mensagens do dia.
+
+```
+node robo.mjs teste-comunicado "Caju" comunicados/imagem.png      # só mostra quem receberia
+node robo.mjs comunicado "Caju" comunicados/imagem.png ["legenda"]  # envia
+```
+
+- O nome do cliente pode ser só um pedaço dele, desde que case com um cliente só.
+- Quem já recebeu fica em `logs/comunicado-<imagem>-<cliente>.json` (só nomes): rodar de novo continua de onde parou, sem mandar duas vezes.
+- Mesmas pausas e mesmo limite por rodada (`MAX_POR_DIA`) do envio diário. As imagens ficam em `comunicados/`, fora do Git.

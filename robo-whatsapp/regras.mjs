@@ -30,3 +30,15 @@ export const mascarar = (t) => (t ? '••••' + String(t).slice(-4) : 'sem 
 
 // Pausa entre mensagens, em ms, sorteada entre min e max segundos
 export const pausaAleatoria = (min, max, sorteio = Math.random) => Math.round((min + sorteio() * Math.max(0, max - min)) * 1000);
+
+// Comunicado (imagem para todos os condutores de um cliente): quem recebe. Só quem tem telefone, não foi desligado
+// e ainda não recebeu este comunicado (ja = nomes já enviados); o mesmo número em dois condutores vai uma vez só.
+export function destinatariosComunicado(condutores, ja = new Set()) {
+  const vistos = new Set(), out = [];
+  for (const c of condutores || []) {
+    if (!c.telefone || c.desligado || ja.has(c.motorista) || vistos.has(c.telefone)) continue;
+    vistos.add(c.telefone);
+    out.push(c);
+  }
+  return out;
+}

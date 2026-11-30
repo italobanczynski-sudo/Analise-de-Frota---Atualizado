@@ -38,3 +38,11 @@ test('pausa entre as mensagens', () => {
   assert.equal(pausaAleatoria(25, 60, () => 0), 25000);
   assert.equal(pausaAleatoria(25, 60, () => 1), 60000);
 });
+
+test('comunicado: só quem tem telefone, não desligado, uma vez por número e sem repetir quem já recebeu', async () => {
+  const { destinatariosComunicado } = await import('./regras.mjs');
+  const l = [{ motorista: 'A', telefone: '5511900000000' }, { motorista: 'B', telefone: '' }, { motorista: 'C', telefone: '5511900000001', desligado: true },
+    { motorista: 'D', telefone: '5511900000000' }, { motorista: 'E', telefone: '5511900000002' }, { motorista: 'F', telefone: '5511900000003' }];
+  assert.deepEqual(destinatariosComunicado(l, new Set(['F'])).map((c) => c.motorista), ['A', 'E']);
+  assert.deepEqual(destinatariosComunicado(null), []);
+});

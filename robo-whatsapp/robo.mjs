@@ -4,13 +4,15 @@
 //   node robo.mjs parear      → mostra o QR Code: no celular, WhatsApp › Dispositivos conectados › Conectar
 //   node robo.mjs teste       → mostra o que seria enviado hoje, sem enviar nem marcar nada
 //   node robo.mjs             → envia (é o que o agendador do Windows roda às 08:00)
+//   node robo.mjs teste-comunicado "Cliente" imagem.png ["legenda"] → mostra quem receberia o comunicado, sem enviar
+//   node robo.mjs comunicado       "Cliente" imagem.png ["legenda"] → manda a imagem a todos os condutores do cliente
 //
 // ATENÇÃO: automatizar o WhatsApp Web é contra os Termos do WhatsApp e o número pode ser bloqueado.
 // Use um número só para isso. As pausas aleatórias entre mensagens diminuem o risco, não o eliminam.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pendentes, telefonesRepetidos, dadosProntos, ontemBR, mascarar, pausaAleatoria } from './regras.mjs';
+import { pendentes, telefonesRepetidos, dadosProntos, ontemBR, mascarar, pausaAleatoria, destinatariosComunicado } from './regras.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const MODO = process.argv[2] || 'enviar';
@@ -223,6 +225,51 @@ async function enviarUm(dia, nome) {
   }
 }
 
+// Comunicado: uma imagem (com legenda opcional) para todos os condutores com telefone de UM cliente, menos os
+// desligados. Não mexe nas Mensagens do dia. Quem já recebeu fica em logs/comunicado-<imagem>.json (só nomes):
+// rodar de novo continua de onde parou e não manda duas vezes.
+async function comunicado(nomeCliente, arqImagem, legenda) {
+  const sem = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+  if (!sem(nomeCliente) || !arqImagem) throw new Error('Uso: node robo.mjs comunicado "Nome do cliente" caminho/da/imagem.png ["legenda"]');
+  const imagem = path.resolve(arqImagem);
+  if (!fs.existsSync(imagem)) throw new Error('Imagem não encontrada: ' + imagem);
+  const clientes = (await chamar('GET', '/api/v1/clientes')).filter((c) => sem(c.nome).includes(sem(nomeCliente)));
+  if (clientes.length !== 1) throw new Error(clientes.length ? `"${nomeCliente}" casa com mais de um cliente: ${clientes.map((c) => c.nome).join(', ')}` : `Cliente "${nomeCliente}" não encontrado.`);
+  const c = clientes[0];
+  const arqFeitos = path.join(pastaLog, 'comunicado-' + path.basename(imagem).replace(/[^\w.-]/g, '_') + '-' + c.id + '.json');
+  const ja = new Set(fs.existsSync(arqFeitos) ? JSON.parse(fs.readFileSync(arqFeitos, 'utf8')) : []);
+  const condutores = await chamar('GET', `/api/v1/clientes/${encodeURIComponent(c.id)}/condutores`);
+  const fila = destinatariosComunicado(condutores, ja);
+  const semTel = condutores.filter((x) => !x.telefone && !x.desligado).length, desl = condutores.filter((x) => x.desligado).length;
+  log(`comunicado ${path.basename(imagem)} para ${c.nome}: ${fila.length} para enviar${ja.size ? `, ${ja.size} já receberam` : ''}${semTel ? `, ${semTel} sem telefone` : ''}${desl ? `, ${desl} desligado(s) fora` : ''}`);
+  if (MODO === 'teste-comunicado') { fila.forEach((x) => log(`  [teste] mandaria para ${x.motorista} (${mascarar(x.telefone)})`)); return; }
+  const { default: wweb } = await import('whatsapp-web.js');
+  const midia = wweb.MessageMedia.fromFilePath(imagem);
+  const wa = await abrirWhatsAppComRetentativa();
+  let n = 0, erros = 0;
+  try {
+    for (const x of fila.slice(0, CFG.maxPorDia)) {
+      try {
+        const id = await wa.getNumberId(x.telefone);
+        if (!id) { log(`  ${x.motorista} (${mascarar(x.telefone)}): este número não tem WhatsApp`); erros++; continue; }
+        await wa.sendMessage(id._serialized, midia, legenda ? { caption: legenda } : {});
+        ja.add(x.motorista);
+        fs.writeFileSync(arqFeitos, JSON.stringify([...ja], null, 1));
+        n++;
+        log(`  enviado para ${x.motorista} (${mascarar(x.telefone)})`);
+      } catch (e) {
+        log(`  ERRO com ${x.motorista}: ${e.message}`);
+        erros++;
+      }
+      await dormir(pausaAleatoria(CFG.pausaMin, CFG.pausaMax));
+    }
+  } finally {
+    await dormir(8000);
+    await wa.fechar();
+  }
+  log(`== fim do comunicado: ${n} enviado(s)${erros ? `, ${erros} com erro` : ''}${fila.length > CFG.maxPorDia ? `; ${fila.length - CFG.maxPorDia} ficaram para a próxima rodada (MAX_POR_DIA)` : ''}`);
+}
+
 async function principal() {
   log(`== robô do WhatsApp · modo ${MODO}`);
   if (MODO === 'parear') {
@@ -236,6 +283,7 @@ async function principal() {
   await entrar();
   if (MODO === 'teste-envio') return testeEnvio(dia);
   if (MODO === 'enviar-um') return enviarUm(dia, process.argv[3]);
+  if (MODO === 'comunicado' || MODO === 'teste-comunicado') return comunicado(process.argv[3], process.argv[4], process.argv[5]);
   const wa = MODO === 'teste' ? null : await abrirWhatsAppComRetentativa();
   const feitos = new Set(), conta = { n: 0, enviadas: [], erros: [], pendentes: [], semTelefone: 0 };
   try {

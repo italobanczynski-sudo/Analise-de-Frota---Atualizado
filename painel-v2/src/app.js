@@ -263,6 +263,12 @@ const ACT={
   'msgs-tel':async el=>{const m=msgsItem(el);const i=$('#msgs-tel-'+el.dataset.i);if(!m||!i||!i.value.trim())return;el.disabled=true;await salvaTelefone(S.client,m.motorista,i.value);go()},
   'tel-save':async el=>{const x=CONDS[S.client];const c=x&&x.lista&&x.lista[+el.dataset.i];const i=$('#tel-'+el.dataset.i);if(!c||!i)return;el.disabled=true;await salvaTelefone(S.client,c.motorista,i.value);go()},
   'tel-filter':el=>{S.u.telF=el.dataset.v;go()},
+  'tel-imp':()=>{for(const k in TEL_IMP)delete TEL_IMP[k];TEL_IMP.cid=S.client;openModal(telImpHtml())},
+  'tel-imp-ler':()=>{const t=$('#tel-imp-txt');TEL_IMP.texto=t?t.value:'';const x=CONDS[TEL_IMP.cid];
+    if(!TEL_IMP.texto.trim()){toast('Cole as colunas Nome e Telefone da planilha.');return}
+    TEL_IMP.lido=lePlanilhaTel(TEL_IMP.texto,x&&x.lista);if(!TEL_IMP.lido.rows.length){TEL_IMP.lido=null;toast('Nenhuma linha com nome e telefone.');return}telImpRedraw()},
+  'tel-imp-voltar':()=>{TEL_IMP.lido=null;TEL_IMP.forcar=false;telImpRedraw()},
+  'tel-imp-salvar':async el=>{if(TEL_IMP.busy)return;el.disabled=true;await telImpSalvar(TEL_IMP.cid)},
   'data-tab':el=>{S.u.dataTab=el.dataset.v;go(true)},
   'est-gran':el=>{S.u.estGran=el.dataset.v;go()},
   'contrato-salvar':async el=>{
@@ -298,6 +304,9 @@ function bind(){
     await a(el,e);
   });
   document.addEventListener('change',e=>{
+    /* importar telefones: arquivo .csv e "salvar também os não encontrados" */
+    if(e.target.id==='tel-imp-arq'){const f=e.target.files&&e.target.files[0];if(f)f.arrayBuffer().then(b=>{let t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(_){t=new TextDecoder('windows-1252').decode(b)}/* csv do Excel em português */const ta=$('#tel-imp-txt');if(ta)ta.value=t.replace(/^﻿/,'')});return}
+    if(e.target.id==='tel-imp-forcar'){TEL_IMP.forcar=e.target.checked;telImpRedraw();return}
     const el=e.target.closest('[data-chg]');if(!el)return;const k=el.dataset.chg;
     if(k==='drv-sort'){S.u.drvSort=el.value;go()}
     else if(k==='msg-drv'){S.u.msgDrv=el.value;go()}

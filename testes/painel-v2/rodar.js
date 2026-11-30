@@ -88,6 +88,20 @@ function varredura(rotas, longo) {
   }, function () { location.hash = '#/motoristas?aba=telefones'; }, function () {}, function () {}, function () {
     var t = (document.getElementById('view') || {}).innerText || '';
     rel.push({ r: 'motoristas · telefones', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Telefones dos condutores/.test(t) || !/TST0A10/.test(t) });
+  }, function () {
+    // importar planilha: cabeçalho, um condutor da plataforma (troca o número) e um que não existe
+    var b = document.querySelector('[data-act=tel-imp]'); if (b) b.click(); else erros.push('HARNESS sem botão Importar planilha');
+  }, function () {
+    var ta = document.getElementById('tel-imp-txt'); if (ta) ta.value = 'Nome\tTelefone\nmotorista tst0a10\t(11) 98888-7777\nNinguem Daqui\t11 97777-6666';
+    var b = document.querySelector('[data-act=tel-imp-ler]'); if (b) b.click();
+  }, function () {
+    var m = document.querySelector('.modal'), t = m ? m.innerText : '';
+    if (!/Troca o atual/.test(t) || !/Não encontrado/.test(t)) erros.push('importar: conferência errada: ' + t.slice(0, 200));
+    var b = document.querySelector('[data-act=tel-imp-salvar]'); if (b) b.click();
+  }, function () {}, function () {
+    var m = document.querySelector('.modal'), t = m ? m.innerText : '';
+    rel.push({ r: 'motoristas · importar telefones', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/1 telefone salvo/.test(t) });
+    var c = document.querySelector('.modal [data-act=ov-close]'); if (c) c.click();
   });
   // gaveta de veículo e troca de cliente
   fila.push(function () { location.hash = '#/geral'; }, function () { location.hash = '#/frota?aba=visao'; }, function () { var t = document.querySelector('#view tr.click'); if (t) t.click(); }, function () {

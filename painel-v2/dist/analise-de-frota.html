@@ -2676,9 +2676,74 @@ function drvPhones(C){
     <td>${pode?`<div class="row" style="flex-wrap:nowrap;gap:6px"><input class="inp" id="tel-${i}" type="tel" value="${esc(c.telefone||'')}" placeholder="DDD + número" style="height:32px;min-width:160px" aria-label="Telefone de ${esc(c.motorista)}"><button class="btn sm ghost" data-act="tel-save" data-i="${i}">Salvar</button></div>`:esc(c.telefone||'—')}</td>
     <td>${c.telefone?`<a class="btn sm ghost" href="${waUrl(c.telefone,'')}" target="_blank" rel="noopener">${ico('msg',14)} Conferir</a>`:''}</td></tr>`;
   return`<div class="card rise sec">${cardH('Telefones dos condutores',`${com} de ${x.lista.length} com telefone · quem rodou nos últimos 90 dias e quem já tem telefone. Usados pela fila de mensagens e pelo robô do WhatsApp.`,segHtml([['all','Todos'],['sem','Sem telefone'],['com','Com telefone']],filtro,'tel-filter'))}
-  <input class="inp" data-chg="tel-q" placeholder="Buscar condutor" value="${esc(S.u.telQ||'')}" style="margin-bottom:12px;max-width:320px" aria-label="Buscar condutor">
+  <div class="row" style="margin-bottom:12px;gap:8px"><input class="inp" data-chg="tel-q" placeholder="Buscar condutor" value="${esc(S.u.telQ||'')}" style="max-width:320px" aria-label="Buscar condutor">${pode?`<button class="btn sm ghost" data-act="tel-imp">Importar planilha</button>`:''}</div>
   ${rows.length?`<div class="scroll-x"><table class="tbl"><thead><tr><th>Condutor</th><th class="r">Último dia</th><th class="r">Dias (90)</th><th>Telefone</th><th></th></tr></thead><tbody>${rows.map(linha).join('')}</tbody></table></div>`:'<div class="empty"><b>Nenhum condutor</b>Ajuste o filtro ou a busca.</div>'}
   <div class="xs muted" style="margin-top:10px">Com ou sem o 55, com ou sem DDD 0: o número é conferido ao salvar. Apague o campo e salve para tirar o telefone.</div></div>`;
+}
+/* ---------- Importar telefones de uma planilha (colar do Excel ou .csv): casa cada nome com os condutores da plataforma ---------- */
+/* telefone como o servidor grava (NormalizarTelefone): só dígitos, sem 0 de discagem, com 55; '' se não for celular/fixo do Brasil */
+const telBR=s=>{let d=String(s||'').replace(/\D/g,'').replace(/^0+/,'');if(d.length===10||d.length===11)d='55'+d;return /^55\d{10,11}$/.test(d)?d:''};
+function lePlanilhaTel(texto,lista){
+  const porNome={};(lista||[]).forEach(c=>{porNome[nkey(c.motorista)]=c});
+  const donoTel={};(lista||[]).forEach(c=>{const t=telBR(c.telefone);if(t)donoTel[t]=nkey(c.motorista)});
+  const rows=[];let ignoradas=0,colNome=-1,colTel=-1;
+  const celulas=l=>{let c=l.split(/\t|;/);if(c.length<2)c=l.split(',');return c.map(x=>x.trim().replace(/^"(.*)"$/,'$1').trim())};
+  String(texto||'').split(/\r?\n/).forEach(l=>{
+    if(!l.trim())return;
+    const cels=celulas(l);
+    /* cabeçalho: diz qual coluna é o nome e qual é o telefone (a planilha pode ter CPF, matrícula…) */
+    if(colTel<0&&!cels.some(c=>/\d{6}/.test(c.replace(/\D/g,'')))){
+      const t=cels.findIndex(c=>/tel|cel|fone|whats|contato|n[uú]mero/i.test(c)),n=cels.findIndex(c=>/nome|motorista|condutor/i.test(c));
+      if(t>=0){colTel=t;colNome=n}ignoradas++;return}
+    const nome=colNome>=0?cels[colNome]:cels.find(c=>/\p{L}/u.test(c));
+    const bruto=colTel>=0?cels[colTel]:cels.find(c=>!/\p{L}/u.test(c)&&c.replace(/\D/g,'').length>=8);
+    if(!nome||!/\p{L}/u.test(nome)||!bruto||!/\d/.test(bruto)){ignoradas++;return}  /* linha sem nome ou sem telefone */
+    const k=nkey(nome);let c=porNome[k],aprox=false;
+    if(!c){const cand=(lista||[]).filter(x=>{const n=nkey(x.motorista);return n.startsWith(k+' ')||k.startsWith(n+' ')});if(cand.length===1){c=cand[0];aprox=true}}
+    const tel=telBR(bruto);
+    const st=!tel?'invalido':!c?'nao':telBR(c.telefone)===tel?'igual':c.telefone?'troca':'novo';
+    rows.push({nome,bruto,tel,c,aprox,st,chave:c?nkey(c.motorista):k});
+  });
+  /* mesmo número em dois motoristas: o servidor recusa (um receberia a análise do outro) */
+  const usos={};rows.forEach(r=>{if(r.tel)(usos[r.tel]=usos[r.tel]||new Set()).add(r.chave)});
+  rows.forEach(r=>{if(r.tel&&r.st!=='igual'&&(usos[r.tel].size>1||(donoTel[r.tel]&&donoTel[r.tel]!==r.chave)))r.st='repetido'});
+  /* o mesmo condutor duas vezes na planilha: vale a última linha */
+  const ult={};rows.forEach((r,i)=>{if(r.c)ult[r.chave]=i});rows.forEach((r,i)=>{if(r.c&&ult[r.chave]!==i&&r.st!=='invalido')r.st='duplicado'});
+  return{rows,ignoradas};
+}
+const TEL_IMP={};
+const TEL_ST={novo:['ok','Novo'],troca:['warn','Troca o atual'],igual:['n','Já cadastrado'],nao:['bad','Não encontrado'],invalido:['bad','Telefone inválido'],repetido:['bad','Número de outro condutor'],duplicado:['n','Repetido na planilha']};
+function telImpHtml(){
+  const I=TEL_IMP;
+  if(!I.lido)return`<h3 style="margin:0 0 6px">Importar telefones</h3>
+    <div class="xs muted" style="margin-bottom:12px">No Excel, selecione as colunas <b>Nome</b> e <b>Telefone</b> (com ou sem cabeçalho), copie e cole aqui. Também serve um arquivo .csv. Cada nome é conferido com os condutores deste cliente antes de salvar.</div>
+    <textarea class="inp" id="tel-imp-txt" rows="9" placeholder="NOME DO CONDUTOR&#9;(11) 90000-0000" style="width:100%;font-family:var(--num);font-size:12px">${esc(I.texto||'')}</textarea>
+    <div class="row" style="justify-content:space-between;margin-top:12px;gap:8px"><label class="btn sm ghost" style="cursor:pointer">Escolher .csv<input type="file" id="tel-imp-arq" accept=".csv,.txt,text/csv,text/plain" hidden></label>
+    <div class="row" style="gap:8px"><button class="btn sm ghost" data-act="ov-close">Cancelar</button><button class="btn sm primary" data-act="tel-imp-ler">Conferir</button></div></div>`;
+  const {rows,ignoradas}=I.lido;const salvar=rows.filter(r=>r.st==='novo'||r.st==='troca'||(I.forcar&&r.st==='nao'));
+  const cont={};rows.forEach(r=>cont[r.st]=(cont[r.st]||0)+1);
+  const resumo=Object.keys(TEL_ST).filter(k=>cont[k]).map(k=>`<span class="badge ${TEL_ST[k][0]}">${cont[k]} ${TEL_ST[k][1].toLowerCase()}</span>`).join(' ');
+  const linha=r=>`<tr><td>${esc(r.nome)}${r.c&&nkey(r.c.motorista)!==nkey(r.nome)?`<div class="xs muted">${r.aprox?'parecido com ':''}${esc(r.c.motorista)}</div>`:''}</td><td class="num">${esc(r.tel||r.bruto)}${r.st==='troca'?`<div class="xs muted">hoje: ${esc(r.c.telefone)}</div>`:''}</td><td><span class="badge ${TEL_ST[r.st][0]}">${TEL_ST[r.st][1]}</span></td></tr>`;
+  const res=I.res?`<div class="card" style="padding:12px;margin:10px 0;background:var(--soft)"><b>${I.res.ok} telefone${I.res.ok===1?'':'s'} salvo${I.res.ok===1?'':'s'}.</b>${I.res.erros.length?`<div class="xs" style="margin-top:6px">Não salvos:<br>${I.res.erros.map(e=>esc(e)).join('<br>')}</div>`:''}</div>`:'';
+  return`<h3 style="margin:0 0 6px">Conferir antes de salvar</h3>
+    <div class="row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">${resumo}</div>
+    ${ignoradas?`<div class="xs muted" style="margin-bottom:8px">${ignoradas} linha${ignoradas===1?'':'s'} sem nome ou sem telefone ficaram de fora (ex.: cabeçalho).</div>`:''}
+    ${res}
+    <div class="scroll-x" style="max-height:320px;overflow-y:auto"><table class="tbl"><thead><tr><th>Planilha</th><th>Telefone</th><th></th></tr></thead><tbody>${rows.map(linha).join('')}</tbody></table></div>
+    ${cont.nao&&!I.res?`<label class="xs" style="display:flex;gap:6px;align-items:flex-start;margin-top:10px"><input type="checkbox" id="tel-imp-forcar" ${I.forcar?'checked':''}> Salvar também os não encontrados, com o nome da planilha. Eles não rodaram nos últimos 90 dias; só recebem a mensagem se o nome for igual ao da Gobrax.</label>`:''}
+    <div class="row" style="justify-content:flex-end;margin-top:12px;gap:8px">${I.res?`<button class="btn sm primary" data-act="ov-close">Fechar</button>`:`<button class="btn sm ghost" data-act="tel-imp-voltar">Voltar</button><button class="btn sm primary" data-act="tel-imp-salvar" ${salvar.length&&!I.busy?'':'disabled'}>${I.busy?'Salvando… '+I.busy:'Salvar '+salvar.length+' telefone'+(salvar.length===1?'':'s')}</button>`}</div>`;
+}
+const telImpRedraw=()=>{const m=$('.modal');if(m)m.innerHTML=telImpHtml()};
+async function telImpSalvar(cid){
+  const I=TEL_IMP;const def=CLIENT_DEFS.find(c=>c.id===cid);
+  const fila=I.lido.rows.filter(r=>r.st==='novo'||r.st==='troca'||(I.forcar&&r.st==='nao'));
+  const res={ok:0,erros:[]};
+  for(let i=0;i<fila.length;i++){const r=fila[i];I.busy=(i+1)+'/'+fila.length;telImpRedraw();
+    const motorista=r.c?r.c.motorista:r.nome;
+    try{const x=await srv('/api/v1/clientes/'+def.srvId+'/mensagens/telefone','PUT',{motorista,telefone:r.tel});aplicaTelefone(cid,motorista,(x&&x.telefone)||r.tel);res.ok++}
+    catch(e){res.erros.push(motorista+': '+e.message)}}
+  I.busy=null;I.res=res;delete CONDS[cid];telImpRedraw();recarregaMot('telefones')();
+  toast(res.ok+' telefone'+(res.ok===1?'':'s')+' salvo'+(res.ok===1?'':'s')+(res.erros.length?' · '+res.erros.length+' com erro':''));
 }
 function drvPrize(C){
   const u=S.u;const R=ST.rules;const months=premMonths(C.cid,ST);if(!u.premMonth||!months.includes(u.premMonth))u.premMonth=months.includes(TODAY.slice(0,7))?TODAY.slice(0,7):months[months.length-1]||TODAY.slice(0,7);
@@ -3412,6 +3477,12 @@ const ACT={
   'msgs-tel':async el=>{const m=msgsItem(el);const i=$('#msgs-tel-'+el.dataset.i);if(!m||!i||!i.value.trim())return;el.disabled=true;await salvaTelefone(S.client,m.motorista,i.value);go()},
   'tel-save':async el=>{const x=CONDS[S.client];const c=x&&x.lista&&x.lista[+el.dataset.i];const i=$('#tel-'+el.dataset.i);if(!c||!i)return;el.disabled=true;await salvaTelefone(S.client,c.motorista,i.value);go()},
   'tel-filter':el=>{S.u.telF=el.dataset.v;go()},
+  'tel-imp':()=>{for(const k in TEL_IMP)delete TEL_IMP[k];TEL_IMP.cid=S.client;openModal(telImpHtml())},
+  'tel-imp-ler':()=>{const t=$('#tel-imp-txt');TEL_IMP.texto=t?t.value:'';const x=CONDS[TEL_IMP.cid];
+    if(!TEL_IMP.texto.trim()){toast('Cole as colunas Nome e Telefone da planilha.');return}
+    TEL_IMP.lido=lePlanilhaTel(TEL_IMP.texto,x&&x.lista);if(!TEL_IMP.lido.rows.length){TEL_IMP.lido=null;toast('Nenhuma linha com nome e telefone.');return}telImpRedraw()},
+  'tel-imp-voltar':()=>{TEL_IMP.lido=null;TEL_IMP.forcar=false;telImpRedraw()},
+  'tel-imp-salvar':async el=>{if(TEL_IMP.busy)return;el.disabled=true;await telImpSalvar(TEL_IMP.cid)},
   'data-tab':el=>{S.u.dataTab=el.dataset.v;go(true)},
   'est-gran':el=>{S.u.estGran=el.dataset.v;go()},
   'contrato-salvar':async el=>{
@@ -3447,6 +3518,9 @@ function bind(){
     await a(el,e);
   });
   document.addEventListener('change',e=>{
+    /* importar telefones: arquivo .csv e "salvar também os não encontrados" */
+    if(e.target.id==='tel-imp-arq'){const f=e.target.files&&e.target.files[0];if(f)f.arrayBuffer().then(b=>{let t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(_){t=new TextDecoder('windows-1252').decode(b)}/* csv do Excel em português */const ta=$('#tel-imp-txt');if(ta)ta.value=t.replace(/^﻿/,'')});return}
+    if(e.target.id==='tel-imp-forcar'){TEL_IMP.forcar=e.target.checked;telImpRedraw();return}
     const el=e.target.closest('[data-chg]');if(!el)return;const k=el.dataset.chg;
     if(k==='drv-sort'){S.u.drvSort=el.value;go()}
     else if(k==='msg-drv'){S.u.msgDrv=el.value;go()}

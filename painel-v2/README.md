@@ -23,7 +23,7 @@ No servidor, ele lê:
 | `PUT /api/v1/clientes/:id/mensagens/telefone` | Cadastra ou apaga o telefone do condutor (só CS e administrador) |
 | `/mapa/:z/:x/:y` | Mapa-base do OpenStreetMap, servido pelo próprio servidor |
 
-É o único painel: o clássico (`index.html`) saiu em 26/11/2026 e `/painel/classico` redireciona para `/painel`. A fila de Mensagens do dia (marcar e desmarcar enviada) e o cadastro de telefones dos condutores ficam em Motoristas › Mensagens e Motoristas › Telefones.
+É o único painel: o clássico (`index.html`) saiu em 26/11/2026 e `/painel/classico` redireciona para `/painel`. A fila de Mensagens do dia (marcar e desmarcar enviada) e o cadastro de telefones dos condutores ficam em Motoristas › Mensagens e Motoristas › Telefones. Em Telefones, **Importar planilha** recebe as colunas Nome e Telefone coladas do Excel (ou um .csv), confere cada nome com os condutores do cliente e salva de uma vez.
 
 ## Montar
 

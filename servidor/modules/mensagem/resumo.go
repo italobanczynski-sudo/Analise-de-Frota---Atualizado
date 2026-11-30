@@ -197,11 +197,9 @@ func (c comparacao_t) texto() string {
 	case 1:
 		return v + " ✅ melhorou " + dif
 	case -1:
-		// o texto segue o sentido do indicador: onde menor é melhor, piorar é subir ("queda" seria elogio)
-		if *c.hoje > *c.media {
-			return v + " ⚠️ subiu " + dif
-		}
-		return v + " ⚠️ piorou " + dif
+		// tom de orientação, nunca de cobrança: o texto vai ao motorista pelo empregador e não pode soar como
+		// advertência (nada de "piorou", "caiu", "regrediu" ou ⚠️). Diz só a diferença e que dá para melhorar.
+		return v + " 🔸 a melhorar (" + dif + " de diferença)"
 	}
 	return v + " ➖ estável"
 }
@@ -276,14 +274,18 @@ func evolucao(melhorou, piorou, comparados int, anterior string) string {
 	if anterior == "" {
 		return "Ainda não temos um dia anterior seu para comparar. A partir do próximo dia você acompanha a sua evolução."
 	}
-	base := fmt.Sprintf("Em relação ao dia %s, você melhorou em %d e piorou em %d dos %d indicadores.", dataBR(anterior), melhorou, piorou, comparados)
+	base := fmt.Sprintf("Em relação ao dia %s, você melhorou em %d dos %d indicadores", dataBR(anterior), melhorou, comparados)
+	if piorou > 0 {
+		base += fmt.Sprintf(" e tem %d a melhorar", piorou)
+	}
+	base += "."
 	switch {
 	case comparados == 0:
 		return "Neste dia não houve indicadores registrados para comparar com o dia " + dataBR(anterior) + "."
 	case melhorou > piorou:
 		return "Você evoluiu! " + base
 	case piorou > melhorou:
-		return "Você regrediu um pouco. " + base
+		return "Dá para evoluir mais. " + base
 	}
 	return "Você manteve o nível. " + base
 }
@@ -312,7 +314,7 @@ func dicaDoDia(comps []comparacao_t, anterior string) string {
 	}
 	pior := piorIndicador(comps)
 	if pior == nil {
-		return "nenhum indicador piorou em relação ao dia " + dataBR(anterior) + ". Continue assim!"
+		return "todos os indicadores se mantiveram ou melhoraram em relação ao dia " + dataBR(anterior) + ". Continue assim!"
 	}
 	return fmt.Sprintf("%s ficou em %s%% (no dia %s: %s%%). Dica: %s", pior.ind.rotulo, num(*pior.hoje, 1), dataBR(anterior), num(*pior.media, 1), pior.ind.dica)
 }
@@ -334,7 +336,7 @@ func textoNota(n Nota_t) string {
 	case d >= 0.5:
 		return t + " ✅ subiu " + num(d, 1) + " pontos em relação a " + ant
 	case d <= -0.5:
-		return t + " ⚠️ caiu " + num(-d, 1) + " pontos em relação a " + ant
+		return t + " 🔸 " + num(-d, 1) + " pontos abaixo de " + ant + ", dá para recuperar"
 	}
 	return t + " ➖ igual a " + ant
 }

@@ -247,7 +247,7 @@ async function comunicado(nomeCliente, arqImagem, legenda, waAberto = null) {
   const { default: wweb } = await import('whatsapp-web.js');
   const midia = wweb.MessageMedia.fromFilePath(imagem);
   const wa = waAberto || await abrirWhatsAppComRetentativa();
-  let n = 0, erros = 0;
+  let n = 0, erros = 0, seguidos = 0;
   try {
     for (const x of fila.slice(0, CFG.maxPorDia)) {
       try {
@@ -258,9 +258,12 @@ async function comunicado(nomeCliente, arqImagem, legenda, waAberto = null) {
         fs.writeFileSync(arqFeitos, JSON.stringify([...ja], null, 1));
         n++;
         log(`  enviado para ${x.motorista} (${mascarar(x.telefone)})`);
+        seguidos = 0;
       } catch (e) {
-        log(`  ERRO com ${x.motorista}: ${e.message}`);
+        log(`  ERRO com ${x.motorista}: ${String(e.message || e).split(/\r?\n/)[0]}`);
         erros++;
+        // erro em todo mundo é problema do robô (WhatsApp Web mudou, sessão caiu), não do condutor: para
+        if (++seguidos >= 3) { log('3 erros seguidos: comunicado interrompido. Rodar de novo continua de onde parou.'); break; }
       }
       await dormir(pausaAleatoria(CFG.pausaMin, CFG.pausaMax));
     }

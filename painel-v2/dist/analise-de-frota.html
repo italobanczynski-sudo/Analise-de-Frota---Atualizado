@@ -1233,6 +1233,7 @@ textarea.inp{resize:vertical;font:inherit}
 .info-dot .info-pop{position:absolute;right:0;top:32px;width:340px;max-width:82vw;z-index:20;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:12.5px;line-height:1.5;text-align:left;box-shadow:0 10px 28px rgba(0,0,0,.18);max-height:360px;overflow:auto}
 .info-dot .info-pop p{margin:6px 0}.info-dot .info-pop ul{margin:4px 0 6px 16px;padding:0}
 .info-dot.lf .info-pop{right:auto;left:0}
+.info-dot.wd .info-pop{width:560px}
 
 .print-head{display:none}
 @media print{.print-head{display:block;border:1px solid #999;border-radius:8px;padding:8px 12px;font-size:11px;margin-bottom:12px}}
@@ -2297,7 +2298,7 @@ const pc=(c,p)=>(p&&c!=null&&p!=null)?(c-p)/p*100:null;
 const hs=s=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0};
 const pageH=(t,sub,right='')=>`<div class="page-h rise"><div><h1>${t}</h1><p>${sub}</p></div><div class="row">${right}</div></div>`;
 /* "!" no canto de um cartão: abre a explicação de como o número é calculado (sem JavaScript, com <details>) */
-const infoDot=(titulo,html,o={})=>`<details class="info-dot${o.dark?' dk':''}${o.left?' lf':''}"><summary title="${esc(titulo)}" aria-label="${esc(titulo)}">!</summary><div class="info-pop"><b>${esc(titulo)}</b>${html}</div></details>`;
+const infoDot=(titulo,html,o={})=>`<details class="info-dot${o.dark?' dk':''}${o.left?' lf':''}${o.wide?' wd':''}"><summary title="${esc(titulo)}" aria-label="${esc(titulo)}">!</summary><div class="info-pop"><b>${esc(titulo)}</b>${html}</div></details>`;
 const cardH=(t,sub,right='')=>`<div class="card-h"><div><h2>${t}</h2>${sub?`<div class="sub">${sub}</div>`:''}</div>${right?`<div class="row">${right}</div>`:''}</div>`;
 
 function suspCount(C){return suspRecs(C.cid,ST).filter(r=>r.t>=C.P.from&&r.t<=C.P.to).length}
@@ -2436,7 +2437,6 @@ function vStudy(C){
       <div class="muted sm">Linha de base: ${st.rotIni} (${per(st.pIni)}), ${fmt.n(st.base,2)} km/l. Agora: ${st.rotAgora} (${per(st.pAgora)}), ${fmt.n(st.second.kmpl,2)} km/l ${dl(chg,true)}. Mesma regra do painel clássico.</div></div>
     ${contratoForm(C,ct,st.mens)}
   </div>
-  <div class="sec">${confBlock(C)}</div>
   <div class="sec">${contaBlock(C)}</div>
   <div class="sec">${evoClienteBlock(C)}</div>
   <div class="sec">
@@ -2457,7 +2457,7 @@ function contaBlock(C){
   const gast=m.km/st.base,eco=m.lit>=0,sal=m.econ-m.inv;
   const opts=ms.map(x=>`<option value="${x.ym}"${x.ym===m.ym?' selected':''}>${esc(x.label)}${x.cal<28?' (parcial)':''}</option>`).join('');
   const passo=(n,tit,valor,detalhe,bg)=>`<div class="card" style="padding:16px;box-shadow:none;background:${bg||'var(--soft)'}"><div class="tag">${n>1?'→ ':''}${n} · ${tit}</div><b class="num" style="font-size:24px;display:block;margin-top:6px">${valor}</b><div class="xs muted" style="margin-top:6px">${detalhe}</div></div>`;
-  return`<div class="card rise">${cardH('A conta, passo a passo','Os números medidos nos veículos e como viram a economia em reais',`<select class="inp" data-chg="est-conta" style="height:34px;width:auto" aria-label="Mês da conta">${opts}</select>`)}
+  return`<div class="card rise">${cardH('A conta, passo a passo','Os números medidos nos veículos e como viram a economia em reais',`<span class="row" style="gap:10px;flex-wrap:wrap;align-items:center">${confSelo(C)}<select class="inp" data-chg="est-conta" style="height:34px;width:auto" aria-label="Mês da conta">${opts}</select></span>`)}
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
       ${passo(1,'O que a frota fez',fmt.n(m.km,0)+' km','com <b>'+fmt.n(m.l,0)+' L</b> de diesel = <b>'+fmt.kmpl(m.kmpl)+' km/l</b> (medido nos veículos)')}
       ${passo(2,'Os mesmos km no consumo do início',fmt.n(gast,0)+' L',`${fmt.n(m.km,0)} km ÷ ${fmt.n(st.base,2)} km/l, o consumo da frota em ${esc(st.rotIni)} (${fmt.dm(dIso(st.pIni[0]))} a ${fmt.dm(dIso(st.pIni[1]))})`)}
@@ -2514,6 +2514,14 @@ function confTable(C){
 function confBadge(C){
   const c=C.conf;const av=c.avisos.length?`<ul>${c.avisos.map(a=>`<li>${esc(a)}</li>`).join('')}</ul>`:'<p>Nenhum aviso: base e período atual são comparáveis.</p>';
   return`<span class="badge ${CONF_CLS[c.nivel]}" style="margin-left:4px">confiança ${c.nivel}</span> ${infoDot('Confiança do número',`<p>${esc(C.ec.b.rotulo)}.</p>${confTable(C)}${av}<p class="xs">Alta sem avisos, média com 1 ou 2, baixa com 3 ou mais. Nenhum ajuste é feito no número.</p>`)}`;
+}
+/* selo da confiança com a regra e a tabela escondidas no "!" (no Estudo, ao lado da conta passo a passo) */
+function confSelo(C){
+  const c=C.conf;
+  const corpo=`<div class="xs muted" style="margin:4px 0 8px">Diesel economizado ${esc(C.ec.b.rotulo)}</div><div class="scroll-x">${confTable(C)}</div>
+  <div class="stack" style="gap:6px;margin-top:10px">${c.avisos.map(a=>`<div class="xs" style="background:var(--warn-s,#fff4d6);border-left:4px solid var(--warn);border-radius:8px;padding:6px 10px">⚠ ${esc(a)}</div>`).join('')||'<div class="xs muted">Nenhum aviso: base e período atual são comparáveis.</div>'}</div>
+  <p class="xs muted" style="margin-top:8px"><b>Regra:</b> a confiança mede se a linha de base e o período atual são comparáveis (mesmos veículos, mesmo uso). Os avisos só sinalizam; nenhum ajuste é feito no número. Alta sem avisos, média com 1 ou 2, baixa com 3 ou mais.</p>`;
+  return`<span class="row" style="gap:6px;flex-wrap:nowrap;align-items:center"><span class="badge ${CONF_CLS[c.nivel]}">CONFIANÇA ${c.nivel.toUpperCase()}</span>${infoDot('Confiança da linha de base',corpo,{wide:true})}</span>`;
 }
 function confBlock(C){
   const c=C.conf;

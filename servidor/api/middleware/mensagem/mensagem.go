@@ -87,6 +87,22 @@ func (m Mensagem_t) SalvarTelefone(ctx context.Context, telefone string) *middle
 	return middleware.RetOkData(map[string]string{"motorista": m.Motorista, "telefone": n})
 }
 
+// Desligar tira o motorista da fila de mensagens e do robô (desligado = true) ou devolve (false)
+func (m Mensagem_t) Desligar(ctx context.Context, desligado bool) *middleware.Response_t {
+	if _, err := modcliente.NewCliente().Buscar(ctx, m.ClienteID); err != nil {
+		return middleware.RetErro(err)
+	}
+	svc := modmensagem.NewMensagem()
+	err := svc.Reativar(ctx, m.ClienteID, m.Motorista)
+	if desligado {
+		err = svc.Desligar(ctx, m.ClienteID, m.Motorista, m.UsuarioID)
+	}
+	if err != nil {
+		return middleware.RetErro(err)
+	}
+	return middleware.RetOkData(map[string]any{"motorista": m.Motorista, "desligado": desligado})
+}
+
 // Acompanhamento devolve os dias com mensagem enviada ao motorista e se ele melhorou depois no ponto apontado
 func (m Mensagem_t) Acompanhamento(ctx context.Context) *middleware.Response_t {
 	if _, err := modcliente.NewCliente().Buscar(ctx, m.ClienteID); err != nil {

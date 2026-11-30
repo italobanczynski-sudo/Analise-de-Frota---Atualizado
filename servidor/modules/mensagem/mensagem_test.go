@@ -454,3 +454,70 @@ func (s *MensagemSuite) TestNaoMontaDiaQueNaoTerminou() {
 }
 
 func TestMensagemSuite(t *testing.T) { suite.Run(t, new(MensagemSuite)) }
+
+// ---------- motoristas desligados ----------
+
+type DesligadosMock_t struct{ mock.Mock }
+
+func (m *DesligadosMock_t) Desligar(ctx context.Context, row mensagem_repo.DesligadoRow_t) error {
+	return m.Called(ctx, row).Error(0)
+}
+func (m *DesligadosMock_t) Reativar(ctx context.Context, clienteID int64, chave string) error {
+	return m.Called(ctx, clienteID, chave).Error(0)
+}
+func (m *DesligadosMock_t) Listar(ctx context.Context, clienteID int64) ([]mensagem_repo.DesligadoRow_t, error) {
+	a := m.Called(ctx, clienteID)
+	return a.Get(0).([]mensagem_repo.DesligadoRow_t), a.Error(1)
+}
+
+func (s *MensagemSuite) comDesligados(l []mensagem_repo.DesligadoRow_t) *DesligadosMock_t {
+	d := new(DesligadosMock_t)
+	d.On("Listar", s.ctx, int64(1)).Return(l, nil)
+	agora := time.Date(2026, 10, 27, 10, 0, 0, 0, time.UTC)
+	s.svc = mensagem.NewMensagemCom(mensagem.Deps_t{Repo: s.repo, Telefones: s.tel, Desligados: d, Diario: s.diario, Premiacao: s.premiacao, Agora: func() time.Time { return agora }})
+	return d
+}
+
+// desligado não entra na fila do dia: o robô do WhatsApp lê essa fila e não manda para ele
+func (s *MensagemSuite) TestListarDeixaDeForaQuemFoiDesligado() {
+	s.semNotas()
+	s.comDesligados([]mensagem_repo.DesligadoRow_t{{Chave: "BETO SOUZA", Motorista: "Beto Souza"}})
+	s.diario.On("Listar", s.ctx, int64(1), mock.Anything, mock.Anything).Return([]diario.Registro_t{reg("ANA", "2026-10-26", 75, 5), reg("beto  souza", "2026-10-26", 75, 5)}, nil)
+	s.repo.On("ListarDia", s.ctx, int64(1), "2026-10-26").Return([]mensagem_repo.EnviadaRow_t{}, nil)
+	s.tel.On("Listar", s.ctx, int64(1)).Return(map[string]string{"BETO SOUZA": "5511900000000"}, nil)
+
+	m, err := s.svc.Listar(s.ctx, 1, "2026-10-26")
+
+	s.Require().NoError(err)
+	s.Require().Len(m, 1)
+	s.Equal("ANA", m[0].Motorista)
+}
+
+func (s *MensagemSuite) TestCondutoresMarcaODesligado() {
+	s.comDesligados([]mensagem_repo.DesligadoRow_t{{Chave: "ANA LIMA", Motorista: "Ana Lima"}, {Chave: "ZECA", Motorista: "Zeca"}})
+	s.diario.On("Listar", s.ctx, int64(1), mock.Anything, mock.Anything).Return([]diario.Registro_t{reg("ANA LIMA", "2026-10-25", 70, 5)}, nil)
+	s.diario.On("ListarMotoristas", s.ctx, int64(1), mock.Anything, mock.Anything).Return([]diario.Registro_t{}, nil)
+	s.tel.On("Linhas", s.ctx, int64(1)).Return([]mensagem_repo.TelefoneRow_t{}, nil)
+
+	c, err := s.svc.Condutores(s.ctx, 1)
+
+	s.Require().NoError(err)
+	s.Require().Len(c, 2, "o desligado que não rodou também aparece, para poder reativar")
+	s.True(c[0].Desligado)
+	s.Equal("2026-10-25", c[0].UltimoDia)
+	s.Equal(mensagem.Condutor_t{Motorista: "Zeca", Desligado: true}, c[1])
+}
+
+func (s *MensagemSuite) TestDesligarEReativarPeloNome() {
+	d := s.comDesligados(nil)
+	var gravado mensagem_repo.DesligadoRow_t
+	d.On("Desligar", s.ctx, mock.Anything).Run(func(a mock.Arguments) { gravado = a.Get(1).(mensagem_repo.DesligadoRow_t) }).Return(nil)
+	d.On("Reativar", s.ctx, int64(1), "ROGÉRIO GUERREIRO").Return(nil)
+
+	s.Require().NoError(s.svc.Desligar(s.ctx, 1, " Rogério  Guerreiro ", 9))
+	s.Equal("ROGÉRIO GUERREIRO", gravado.Chave)
+	s.Equal("Rogério Guerreiro", gravado.Motorista)
+	s.Equal(int64(9), *gravado.DesligadoPor)
+	s.Require().NoError(s.svc.Reativar(s.ctx, 1, "rogério guerreiro"))
+	s.ErrorIs(s.svc.Desligar(s.ctx, 1, "  ", 9), mensagem.ErrSemMotorista)
+}

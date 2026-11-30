@@ -31,12 +31,18 @@ type Service_I interface {
 	SalvarTelefone(ctx context.Context, clienteID int64, motorista, telefone string, usuarioID int64) (string, error)
 	// Condutores: motoristas dos últimos 90 dias e os que têm telefone, para o cadastro em Configurações
 	Condutores(ctx context.Context, clienteID int64) ([]Condutor_t, error)
+	// Desligar tira o motorista da fila de mensagens (e do robô) e o marca como desligado na lista de condutores
+	Desligar(ctx context.Context, clienteID int64, motorista string, usuarioID int64) error
+	// Reativar devolve o motorista desligado à fila de mensagens
+	Reativar(ctx context.Context, clienteID int64, motorista string) error
 }
 
 // Deps_t são as dependências; os testes trocam cada uma por um mock
 type Deps_t struct {
 	Repo      mensagem_repo.Repository_I
 	Telefones mensagem_repo.Telefones_I
+	// Desligados: nil vale como nenhum desligado
+	Desligados mensagem_repo.Desligados_I
 	Diario    diario.Service_I
 	Premiacao premiacao.Service_I
 	Agora     func() time.Time
@@ -45,7 +51,7 @@ type Deps_t struct {
 type mensagem_t struct{ d Deps_t }
 
 func NewMensagem() Service_I {
-	return &mensagem_t{d: Deps_t{Repo: mensagem_repo.NewRepository(), Telefones: mensagem_repo.NewTelefones(), Diario: diario.NewDiario(), Premiacao: premiacao.NewPremiacao(), Agora: time.Now}}
+	return &mensagem_t{d: Deps_t{Repo: mensagem_repo.NewRepository(), Telefones: mensagem_repo.NewTelefones(), Desligados: mensagem_repo.NewDesligados(), Diario: diario.NewDiario(), Premiacao: premiacao.NewPremiacao(), Agora: time.Now}}
 }
 
 // NewMensagemCom recebe as dependências (usado nos testes)
@@ -70,16 +76,25 @@ func (m *mensagem_t) Listar(ctx context.Context, clienteID int64, dia string) ([
 	if err != nil {
 		return nil, err
 	}
+	desligados, err := m.desligados(ctx, clienteID)
+	if err != nil {
+		return nil, err
+	}
 	quando := map[string]time.Time{}
 	for _, e := range marcadas {
 		quando[ChaveMotorista(e.Motorista)] = e.MarcadoEm
 	}
-	out := make([]Mensagem_t, len(res))
-	for i, r := range res {
-		out[i] = Mensagem_t{Resumo_t: r, Texto: Texto(r.Variaveis), Telefone: telefones[ChaveMotorista(r.Motorista)]}
-		if t, ok := quando[ChaveMotorista(r.Motorista)]; ok {
-			out[i].Enviada = &t
+	out := make([]Mensagem_t, 0, len(res))
+	for _, r := range res {
+		k := ChaveMotorista(r.Motorista)
+		if desligados[k] { // desligado: não entra na fila nem recebe pelo robô
+			continue
 		}
+		msg := Mensagem_t{Resumo_t: r, Texto: Texto(r.Variaveis), Telefone: telefones[k]}
+		if t, ok := quando[k]; ok {
+			msg.Enviada = &t
+		}
+		out = append(out, msg)
 	}
 	return out, nil
 }

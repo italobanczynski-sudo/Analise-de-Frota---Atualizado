@@ -154,12 +154,12 @@ function drvPhones(C){
   if(x.busy)return'<div class="skel" style="min-height:300px"></div>';
   if(x.err)return`<div class="card rise"><div class="empty"><b>Não foi possível carregar</b>${esc(x.err)}</div></div>`;
   const q=nkey(S.u.telQ||'');const filtro=S.u.telF||'all';
-  const todos=x.lista.map((c,i)=>({c,i}));const com=todos.filter(r=>r.c.telefone).length;
-  const rows=todos.filter(r=>(!q||nkey(r.c.motorista).includes(q))&&(filtro==='all'||(filtro==='sem')===!r.c.telefone));
-  const linha=({c,i})=>`<tr><td><b>${esc(c.motorista)}</b></td><td class="r muted">${c.ultimo_dia?fmt.dmy(c.ultimo_dia):'não rodou em 90 dias'}</td><td class="r num">${c.dias||0}</td>
-    <td>${pode?`<div class="row" style="flex-wrap:nowrap;gap:6px"><input class="inp" id="tel-${i}" type="tel" value="${esc(c.telefone||'')}" placeholder="DDD + número" style="height:32px;min-width:160px" aria-label="Telefone de ${esc(c.motorista)}"><button class="btn sm ghost" data-act="tel-save" data-i="${i}">Salvar</button></div>`:esc(c.telefone||'—')}</td>
-    <td>${c.telefone?`<a class="btn sm ghost" href="${waUrl(c.telefone,'')}" target="_blank" rel="noopener">${ico('msg',14)} Conferir</a>`:''}</td></tr>`;
-  return`<div class="card rise sec">${cardH('Telefones dos condutores',`${com} de ${x.lista.length} com telefone · quem rodou nos últimos 90 dias e quem já tem telefone. Usados pela fila de mensagens e pelo robô do WhatsApp.`,segHtml([['all','Todos'],['sem','Sem telefone'],['com','Com telefone']],filtro,'tel-filter'))}
+  const todos=x.lista.map((c,i)=>({c,i}));const ativos=todos.filter(r=>!r.c.desligado);const com=ativos.filter(r=>r.c.telefone).length;const nDesl=todos.length-ativos.length;
+  const rows=(filtro==='desl'?todos.filter(r=>r.c.desligado):ativos.filter(r=>filtro==='all'||(filtro==='sem')===!r.c.telefone)).filter(r=>!q||nkey(r.c.motorista).includes(q));
+  const linha=({c,i})=>`<tr><td><b>${esc(c.motorista)}</b>${c.desligado?' <span class="badge n">Desligado</span>':''}</td><td class="r muted">${c.ultimo_dia?fmt.dmy(c.ultimo_dia):'não rodou em 90 dias'}</td><td class="r num">${c.dias||0}</td>
+    <td>${pode&&!c.desligado?`<div class="row" style="flex-wrap:nowrap;gap:6px"><input class="inp" id="tel-${i}" type="tel" value="${esc(c.telefone||'')}" placeholder="DDD + número" style="height:32px;min-width:160px" aria-label="Telefone de ${esc(c.motorista)}"><button class="btn sm ghost" data-act="tel-save" data-i="${i}">Salvar</button></div>`:esc(c.telefone||'—')}</td>
+    <td><div class="row" style="flex-wrap:nowrap;gap:6px">${c.telefone&&!c.desligado?`<a class="btn sm ghost" href="${waUrl(c.telefone,'')}" target="_blank" rel="noopener">${ico('msg',14)} Conferir</a>`:''}${pode?`<button class="btn sm ghost" data-act="tel-desl" data-i="${i}" data-v="${c.desligado?0:1}">${c.desligado?'Reativar':'Desligar'}</button>`:''}</div></td></tr>`;
+  return`<div class="card rise sec">${cardH('Telefones dos condutores',`${com} de ${ativos.length} com telefone${nDesl?` · ${nDesl} desligado${nDesl===1?'':'s'}`:''} · quem rodou nos últimos 90 dias e quem já tem telefone. Usados pela fila de mensagens e pelo robô do WhatsApp; desligado não recebe mensagem.`,segHtml([['all','Todos'],['sem','Sem telefone'],['com','Com telefone']].concat(nDesl?[['desl','Desligados']]:[]),filtro,'tel-filter'))}
   <div class="row" style="margin-bottom:12px;gap:8px"><input class="inp" data-chg="tel-q" placeholder="Buscar condutor" value="${esc(S.u.telQ||'')}" style="max-width:320px" aria-label="Buscar condutor">${pode?`<button class="btn sm ghost" data-act="tel-imp">Importar planilha</button>`:''}</div>
   ${rows.length?`<div class="scroll-x"><table class="tbl"><thead><tr><th>Condutor</th><th class="r">Último dia</th><th class="r">Dias (90)</th><th>Telefone</th><th></th></tr></thead><tbody>${rows.map(linha).join('')}</tbody></table></div>`:'<div class="empty"><b>Nenhum condutor</b>Ajuste o filtro ou a busca.</div>'}
   <div class="xs muted" style="margin-top:10px">Com ou sem o 55, com ou sem DDD 0: o número é conferido ao salvar. Apague o campo e salve para tirar o telefone.</div></div>`;
@@ -215,7 +215,7 @@ function telImpHtml(){
     ${res}
     <div class="scroll-x" style="max-height:320px;overflow-y:auto"><table class="tbl"><thead><tr><th>Planilha</th><th>Telefone</th><th></th></tr></thead><tbody>${rows.map(linha).join('')}</tbody></table></div>
     ${cont.nao&&!I.res?`<label class="xs" style="display:flex;gap:6px;align-items:flex-start;margin-top:10px"><input type="checkbox" id="tel-imp-forcar" ${I.forcar?'checked':''}> Salvar também os não encontrados, com o nome da planilha. Eles não rodaram nos últimos 90 dias; só recebem a mensagem se o nome for igual ao da Gobrax.</label>`:''}
-    <div class="row" style="justify-content:flex-end;margin-top:12px;gap:8px">${I.res?`<button class="btn sm primary" data-act="ov-close">Fechar</button>`:`<button class="btn sm ghost" data-act="tel-imp-voltar">Voltar</button><button class="btn sm primary" data-act="tel-imp-salvar" ${salvar.length&&!I.busy?'':'disabled'}>${I.busy?'Salvando… '+I.busy:'Salvar '+salvar.length+' telefone'+(salvar.length===1?'':'s')}</button>`}</div>`;
+    <div class="row" style="justify-content:flex-end;margin-top:12px;gap:8px">${I.res?`<button class="btn sm primary" data-act="tel-imp-fechar">Fechar</button>`:`<button class="btn sm ghost" data-act="tel-imp-voltar">Voltar</button><button class="btn sm primary" data-act="tel-imp-salvar" ${salvar.length&&!I.busy?'':'disabled'}>${I.busy?'Salvando… '+I.busy:'Salvar '+salvar.length+' telefone'+(salvar.length===1?'':'s')}</button>`}</div>`;
 }
 const telImpRedraw=()=>{const m=$('.modal');if(m)m.innerHTML=telImpHtml()};
 async function telImpSalvar(cid){
@@ -226,7 +226,8 @@ async function telImpSalvar(cid){
     const motorista=r.c?r.c.motorista:r.nome;
     try{const x=await srv('/api/v1/clientes/'+def.srvId+'/mensagens/telefone','PUT',{motorista,telefone:r.tel});aplicaTelefone(cid,motorista,(x&&x.telefone)||r.tel);res.ok++}
     catch(e){res.erros.push(motorista+': '+e.message)}}
-  I.busy=null;I.res=res;delete CONDS[cid];telImpRedraw();recarregaMot('telefones')();
+  I.busy=null;I.res=res;telImpRedraw();
+  try{CONDS[cid]={lista:(await srv('/api/v1/clientes/'+def.srvId+'/condutores'))||[]}}catch(e){delete CONDS[cid]}
   toast(res.ok+' telefone'+(res.ok===1?'':'s')+' salvo'+(res.ok===1?'':'s')+(res.erros.length?' · '+res.erros.length+' com erro':''));
 }
 function drvPrize(C){

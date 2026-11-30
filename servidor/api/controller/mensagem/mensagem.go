@@ -85,6 +85,25 @@ func Telefone(c *gin.Context) {
 	controller.Response(c, mwmensagem.Mensagem_t{ClienteID: id, UsuarioID: controller.UsuarioLogado(c).ID, Motorista: req.Motorista}.SalvarTelefone(c.Request.Context(), req.Telefone))
 }
 
+type DesligadoRequest struct {
+	Motorista string `json:"motorista" validate:"required,max=120"`
+	Desligado bool   `json:"desligado"`
+}
+
+// Desligado: PUT /api/v1/clientes/:id/condutores/desligado {"motorista", "desligado"} (false reativa)
+func Desligado(c *gin.Context) {
+	id, ok := controller.IDParam(c)
+	if !ok {
+		return
+	}
+	var req DesligadoRequest
+	if err := c.ShouldBindJSON(&req); err != nil || utils.ValidateStruct(req) != nil {
+		controller.RetFail(c, "envie o motorista")
+		return
+	}
+	controller.Response(c, mwmensagem.Mensagem_t{ClienteID: id, UsuarioID: controller.UsuarioLogado(c).ID, Motorista: req.Motorista}.Desligar(c.Request.Context(), req.Desligado))
+}
+
 // Condutores: GET /api/v1/clientes/:id/condutores (motoristas com o telefone de cada um)
 func Condutores(c *gin.Context) {
 	id, ok := controller.IDParam(c)

@@ -15,6 +15,7 @@ import (
 var (
 	ErrTelefone         = errors.New("telefone inválido: use DDD + número (10 ou 11 dígitos), com ou sem o 55 do Brasil")
 	ErrTelefoneRepetido = errors.New("este telefone já está cadastrado para outro motorista do cliente")
+	ErrSemMotorista     = errors.New("informe o nome do motorista")
 )
 
 // NormalizarTelefone deixa só os dígitos e põe o 55 do Brasil quando vier só DDD + número.
@@ -77,6 +78,7 @@ type Condutor_t struct {
 	Telefone  string `json:"telefone"`
 	UltimoDia string `json:"ultimo_dia"` // vazio = não rodou nos últimos DiasCondutores dias (só tem telefone)
 	Dias      int    `json:"dias"`       // dias com registro nos últimos DiasCondutores dias
+	Desligado bool   `json:"desligado"`  // desligado do cliente: fora da fila de mensagens e do robô
 }
 
 // Condutores lista os motoristas que rodaram nos últimos 90 dias e os que já têm telefone, em ordem alfabética.
@@ -126,10 +128,60 @@ func (m *mensagem_t) Condutores(ctx context.Context, clienteID int64) ([]Conduto
 		}
 		c.Telefone = t.Telefone
 	}
+	desl, err := m.d.listarDesligados(ctx, clienteID)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range desl {
+		c := por[d.Chave]
+		if c == nil {
+			c = &Condutor_t{Motorista: d.Motorista}
+			por[d.Chave] = c
+		}
+		c.Desligado = true
+	}
 	out := make([]Condutor_t, 0, len(por))
 	for _, c := range por {
 		out = append(out, *c)
 	}
 	sort.Slice(out, func(i, j int) bool { return ChaveMotorista(out[i].Motorista) < ChaveMotorista(out[j].Motorista) })
 	return out, nil
+}
+
+// listarDesligados: sem o repositório (testes antigos), ninguém está desligado
+func (d Deps_t) listarDesligados(ctx context.Context, clienteID int64) ([]mensagem_repo.DesligadoRow_t, error) {
+	if d.Desligados == nil {
+		return nil, nil
+	}
+	return d.Desligados.Listar(ctx, clienteID)
+}
+
+// desligados: as chaves dos motoristas desligados do cliente
+func (m *mensagem_t) desligados(ctx context.Context, clienteID int64) (map[string]bool, error) {
+	l, err := m.d.listarDesligados(ctx, clienteID)
+	out := map[string]bool{}
+	for _, d := range l {
+		out[d.Chave] = true
+	}
+	return out, err
+}
+
+func (m *mensagem_t) Desligar(ctx context.Context, clienteID int64, motorista string, usuarioID int64) error {
+	chave := ChaveMotorista(motorista)
+	if chave == "" || m.d.Desligados == nil {
+		return ErrSemMotorista
+	}
+	var por *int64
+	if usuarioID > 0 {
+		por = &usuarioID
+	}
+	return m.d.Desligados.Desligar(ctx, mensagem_repo.DesligadoRow_t{ClienteID: clienteID, Chave: chave, Motorista: strings.Join(strings.Fields(motorista), " "), DesligadoPor: por})
+}
+
+func (m *mensagem_t) Reativar(ctx context.Context, clienteID int64, motorista string) error {
+	chave := ChaveMotorista(motorista)
+	if chave == "" || m.d.Desligados == nil {
+		return ErrSemMotorista
+	}
+	return m.d.Desligados.Reativar(ctx, clienteID, chave)
 }

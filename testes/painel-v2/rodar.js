@@ -101,7 +101,21 @@ function varredura(rotas, longo) {
   }, function () {}, function () {
     var m = document.querySelector('.modal'), t = m ? m.innerText : '';
     rel.push({ r: 'motoristas · importar telefones', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/1 telefone salvo/.test(t) });
-    var c = document.querySelector('.modal [data-act=ov-close]'); if (c) c.click();
+    var c = document.querySelector('.modal [data-act=tel-imp-fechar]'); if (c) c.click(); else erros.push('importar: sem botão Fechar');
+  }, function () {}, function () {
+    // desligar um condutor: ganha o selo e aparece no filtro Desligados; reativar devolve
+    window.confirm = function () { return true; };
+    var b = document.querySelector('[data-act=tel-desl][data-v="1"]'); if (b) b.click(); else erros.push('HARNESS sem botão Desligar');
+  }, function () {}, function () {
+    var b = document.querySelector('[data-act=tel-filter][data-v=desl]'); if (b) b.click(); else erros.push('desligar: sem filtro Desligados');
+  }, function () {
+    var t = (document.getElementById('view') || {}).innerText || '';
+    var ok1 = /Desligado/.test(t) && !!document.querySelector('[data-act=tel-desl][data-v="0"]');
+    var b = document.querySelector('[data-act=tel-desl][data-v="0"]'); if (b) b.click();
+    if (!ok1) erros.push('desligar: condutor não aparece como desligado');
+  }, function () {}, function () {
+    var t = (document.getElementById('view') || {}).innerText || '';
+    rel.push({ r: 'motoristas · desligar e reativar', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !!document.querySelector('[data-act=tel-desl][data-v="0"]') || !document.querySelector('[data-act=tel-desl][data-v="1"]') });
   });
   // gaveta de veículo e troca de cliente
   fila.push(function () { location.hash = '#/geral'; }, function () { location.hash = '#/frota?aba=visao'; }, function () { var t = document.querySelector('#view tr.click'); if (t) t.click(); }, function () {
@@ -174,6 +188,7 @@ function servidor(html) {
         { motorista: 'Motorista TST3A13', dia: d, km: 250, kml: 1.8, nota: 40, foco: 'motor_ocioso', foco_rotulo: 'Motor ligado parado', texto: 'Olá! Evite o motor ligado parado.', enviada: null, telefone: '' }]);
     }
     if (/^\/api\/v1\/clientes\/\d+\/mensagens\/enviada$/.test(u.pathname)) return ok(res, req.method === 'PUT' ? { enviada: new Date().toISOString() } : null);
+    if (/^\/api\/v1\/clientes\/\d+\/condutores\/desligado$/.test(u.pathname)) { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { const j = JSON.parse(b); ok(res, { motorista: j.motorista, desligado: !!j.desligado }); }); return; }
     if (/^\/api\/v1\/clientes\/\d+\/mensagens\/telefone$/.test(u.pathname)) { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => ok(res, { telefone: JSON.parse(b).telefone ? '5511988887777' : '' })); return; }
     let m = u.pathname.match(/^\/api\/v1\/clientes\/(\d+)\/(ao-vivo|mensagens\/enviadas|condutores)$/);
     if (m) {

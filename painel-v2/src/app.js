@@ -263,10 +263,19 @@ const ACT={
   'msgs-tel':async el=>{const m=msgsItem(el);const i=$('#msgs-tel-'+el.dataset.i);if(!m||!i||!i.value.trim())return;el.disabled=true;await salvaTelefone(S.client,m.motorista,i.value);go()},
   'tel-save':async el=>{const x=CONDS[S.client];const c=x&&x.lista&&x.lista[+el.dataset.i];const i=$('#tel-'+el.dataset.i);if(!c||!i)return;el.disabled=true;await salvaTelefone(S.client,c.motorista,i.value);go()},
   'tel-filter':el=>{S.u.telF=el.dataset.v;go()},
+  'tel-desl':async el=>{const cid=S.client,x=CONDS[cid];const c=x&&x.lista&&x.lista[+el.dataset.i];if(!c)return;const desl=el.dataset.v==='1';
+    if(desl&&!confirm('Desligar '+c.motorista+'?\n\nEle sai da fila de mensagens e o robô do WhatsApp deixa de mandar para ele. Dá para reativar depois.'))return;
+    el.disabled=true;const def=CLIENT_DEFS.find(d=>d.id===cid);
+    try{await srv('/api/v1/clientes/'+def.srvId+'/condutores/desligado','PUT',{motorista:c.motorista,desligado:desl});c.desligado=desl;
+      for(const key in MSGD)if(key.startsWith(cid+'|'))delete MSGD[key];/* a fila do dia volta do servidor já sem ele */
+      if(!desl&&S.u.telF==='desl'&&!x.lista.some(m=>m.desligado))S.u.telF='all';
+      toast(c.motorista+(desl?' desligado: não recebe mais mensagens.':' reativado.'));go()}
+    catch(e){el.disabled=false;toast(e.message)}},
   'tel-imp':()=>{for(const k in TEL_IMP)delete TEL_IMP[k];TEL_IMP.cid=S.client;openModal(telImpHtml())},
   'tel-imp-ler':()=>{const t=$('#tel-imp-txt');TEL_IMP.texto=t?t.value:'';const x=CONDS[TEL_IMP.cid];
     if(!TEL_IMP.texto.trim()){toast('Cole as colunas Nome e Telefone da planilha.');return}
     TEL_IMP.lido=lePlanilhaTel(TEL_IMP.texto,x&&x.lista);if(!TEL_IMP.lido.rows.length){TEL_IMP.lido=null;toast('Nenhuma linha com nome e telefone.');return}telImpRedraw()},
+  'tel-imp-fechar':()=>{closeOv();setTimeout(go,220)},
   'tel-imp-voltar':()=>{TEL_IMP.lido=null;TEL_IMP.forcar=false;telImpRedraw()},
   'tel-imp-salvar':async el=>{if(TEL_IMP.busy)return;el.disabled=true;await telImpSalvar(TEL_IMP.cid)},
   'data-tab':el=>{S.u.dataTab=el.dataset.v;go(true)},

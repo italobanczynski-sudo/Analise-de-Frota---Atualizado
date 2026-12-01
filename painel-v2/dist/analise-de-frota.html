@@ -705,24 +705,26 @@ input,select,textarea{font:inherit;color:inherit}
 
 /* ===== Shell ===== */
 .app{display:flex;min-height:100vh}
-.sidebar{flex:0 0 248px;width:248px;background:var(--side);color:var(--side-text);position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:24px 14px 18px;overflow:hidden;transition:width .35s var(--ease),flex-basis .35s var(--ease),transform .35s var(--ease);z-index:30}
+.sidebar{flex:0 0 248px;width:248px;background:linear-gradient(180deg,rgba(255,255,253,.035),rgba(0,0,0,.12)) ,var(--side);border-right:1px solid rgba(255,255,253,.05);color:var(--side-text);position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:24px 14px 18px;overflow:hidden;transition:width .35s var(--ease),flex-basis .35s var(--ease),transform .35s var(--ease);z-index:30}
 .sidebar::after{content:"gobrax";position:absolute;left:-20px;bottom:-30px;font-weight:900;font-size:120px;letter-spacing:-.04em;color:rgba(255,255,253,.04);pointer-events:none;white-space:nowrap}
-.logo{display:flex;align-items:baseline;padding:0 12px 22px;font-weight:700;font-size:28px;letter-spacing:-.03em;line-height:1;user-select:none}
+.logo{display:flex;align-items:baseline;padding:4px 14px 22px;margin-bottom:6px;border-bottom:1px solid rgba(255,255,253,.08);font-weight:800;font-size:30px;letter-spacing:-.03em;line-height:1;user-select:none}
 .logo .g{color:var(--amarelo);display:inline-block;animation:goPop .9s var(--spring) both}
 .logo .l{display:inline-block;animation:letterIn .6s var(--ease) both}
-/* nome do produto ao lado da marca */
-.logo .prod{margin-left:10px;font-size:12px;font-weight:800;letter-spacing:.08em;color:var(--preto,#2b2b2b);background:var(--amarelo);border-radius:6px;padding:3px 6px;align-self:center;animation-delay:.55s}
 .logo .l:nth-child(2){animation-delay:.25s}.logo .l:nth-child(3){animation-delay:.32s}.logo .l:nth-child(4){animation-delay:.39s}.logo .l:nth-child(5){animation-delay:.46s}
 @keyframes goPop{0%{transform:scale(.2) rotate(-14deg);opacity:0}55%{transform:scale(1.22) rotate(3deg);opacity:1}100%{transform:scale(1) rotate(0)}}
 @keyframes letterIn{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
 .nav{position:relative;display:flex;flex-direction:column;gap:2px;flex:1;overflow-y:auto;padding-bottom:70px}
 .nav-ind{position:absolute;left:0;right:0;height:40px;border-radius:999px;background:var(--amarelo);transition:transform .45s var(--spring),height .3s;z-index:0;box-shadow:0 10px 28px rgba(254,219,0,.25);pointer-events:none}
-.nav-g{font:600 11px/1 var(--num);letter-spacing:.08em;text-transform:uppercase;color:var(--side-muted);padding:18px 14px 8px;white-space:nowrap}
+.nav-g{display:flex;align-items:center;gap:8px;font:700 10.5px/1 var(--num);letter-spacing:.12em;text-transform:uppercase;color:var(--side-muted);opacity:.6;padding:20px 14px 8px;white-space:nowrap}
+.nav-g::after{content:"";flex:1;height:1px;background:rgba(255,255,253,.08)}
 .nav a{position:relative;z-index:1;display:flex;align-items:center;gap:12px;height:40px;padding:0 14px;border-radius:999px;color:var(--side-text);text-decoration:none;font-weight:500;white-space:nowrap;transition:color .2s,background .2s,padding .2s}
-.nav a:hover{background:rgba(255,255,253,.07);color:#fff}
+.nav a:hover{background:rgba(255,255,253,.06);color:#fff}
+.nav a svg{opacity:.85;transition:color .2s,opacity .2s,transform .25s var(--ease)}
+.nav a:hover svg{color:var(--amarelo);opacity:1;transform:translateX(2px)}
+.nav a.on svg{color:var(--preto);opacity:1;transform:none}
 .nav a.on{color:var(--preto);font-weight:600;background:transparent}
 .nav a svg{flex:0 0 20px}
-.nav a .cnt{margin-left:auto;font:700 11px/1 var(--num);background:var(--bad);color:#fff;border-radius:999px;padding:3px 7px}
+.nav a .cnt{margin-left:auto;font:700 11px/1 var(--num);background:rgba(229,72,77,.16);color:#ff8a8e;border:1px solid rgba(229,72,77,.35);border-radius:999px;padding:3px 8px;min-width:22px;text-align:center}
 .nav a.on .cnt{background:var(--preto);color:var(--amarelo)}
 .main{flex:1;min-width:0;display:flex;flex-direction:column}
 .topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:12px 32px;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid transparent;transition:border-color .2s}
@@ -3519,7 +3521,7 @@ function shell(){
   const nav=Object.entries(ROUTES).map(([k,r])=>`${r.g?`<div class="nav-g">${r.g}</div>`:''}<a href="#/${k}" data-r="${k}">${ico(r.i,20)}<span class="lb">${r.t}</span>${k==='frota'?'<span class="cnt" id="cnt-frota" hidden></span>':''}</a>`).join('');
   const eu=REAL.eu||{nome:'Visitante'};
   const badge=REAL.on?`<span class="demo live" title="Dados buscados pelo servidor na API Gobrax">API GOBRAX</span>`:`<span class="demo" title="Fora da plataforma: dados gerados pelo adaptador de simulação">DADOS SIMULADOS</span>`;
-  return`<div class="app" id="appRoot"><aside class="sidebar" id="sidebar"><div class="logo" aria-label="gobrax"><span class="g">go</span><span class="l">b</span><span class="l">r</span><span class="l">a</span><span class="l">x</span><span class="prod l" title="GO360">GO360</span></div><nav class="nav" aria-label="Principal"><i class="nav-ind"></i>${nav}</nav><div class="side-foot"><button class="ctl icon" data-act="collapse" aria-label="Recolher menu" style="background:transparent;border-color:rgba(255,255,253,.2);color:#fff">${ico('menu',18)}</button></div></aside>
+  return`<div class="app" id="appRoot"><aside class="sidebar" id="sidebar"><div class="logo" aria-label="gobrax"><span class="g">go</span><span class="l">b</span><span class="l">r</span><span class="l">a</span><span class="l">x</span></div><nav class="nav" aria-label="Principal"><i class="nav-ind"></i>${nav}</nav><div class="side-foot"><button class="ctl icon" data-act="collapse" aria-label="Recolher menu" style="background:transparent;border-color:rgba(255,255,253,.2);color:#fff">${ico('menu',18)}</button></div></aside>
   <div class="main"><header class="topbar" id="topbar"><button class="ctl icon menu-btn" data-act="menu" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar">${ico('menu',18)}</button>
     <div class="greet" id="greet" aria-live="off">${saudacaoHtml()}</div>
     <div style="flex:1"></div>${badge}

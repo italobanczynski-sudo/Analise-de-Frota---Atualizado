@@ -258,6 +258,19 @@ func (c *coleta_t) buscar(ctx context.Context, clienteID int64, ini, hoje string
 		if len(regs) == 0 {
 			continue
 		}
+		// dia fechado que já tinha km não é trocado por um dia todo zerado: a API às vezes responde vazio de passagem
+		// (ex.: no reinício do servidor). Mantém o salvo e o dia volta na próxima busca.
+		if dia != hoje && !algumRodou(regs) {
+			salvos, err := c.d.Diario.Listar(ctx, clienteID, dia, dia)
+			if err != nil {
+				return res, "", err
+			}
+			if algumRodou(salvos) {
+				fe.perdidos = append(fe.perdidos, dia)
+				res.Avisos = append(res.Avisos, "a API devolveu "+dia+" sem km; o dia já salvo foi mantido e volta na próxima busca")
+				continue
+			}
+		}
 		if err := c.d.Diario.SalvarDia(ctx, clienteID, dia, regs); err != nil {
 			return res, "", err
 		}
@@ -424,4 +437,14 @@ func (c *coleta_t) Situacao(ctx context.Context, clienteID int64) (Situacao_t, e
 		s.Avisos = []string{}
 	}
 	return s, nil
+}
+
+// algumRodou diz se algum veículo do dia teve km
+func algumRodou(regs []diario.Registro_t) bool {
+	for _, r := range regs {
+		if r.Rodou {
+			return true
+		}
+	}
+	return false
 }

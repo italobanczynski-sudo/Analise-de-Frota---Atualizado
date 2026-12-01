@@ -50,6 +50,17 @@ func (c *coleta_t) motoristasDoDia(ctx context.Context, token string, clienteID 
 			regs = append(regs, r)
 		}
 	}
+	// resposta sem nenhum motorista não apaga os motoristas já salvos do dia (mesma proteção do dia todo zerado)
+	if len(regs) == 0 {
+		salvos, err := c.d.Diario.ListarMotoristas(ctx, clienteID, dia, dia)
+		if err != nil {
+			return false, err
+		}
+		if len(salvos) > 0 {
+			fp.perdidos = append(fp.perdidos, dia)
+			return true, nil
+		}
+	}
 	if err := c.d.Diario.SalvarMotoristasDia(ctx, clienteID, dia, regs); err != nil {
 		return false, err
 	}

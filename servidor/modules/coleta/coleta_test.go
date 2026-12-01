@@ -136,6 +136,8 @@ func (m *DiarioMock_t) ListarMotoristas(ctx context.Context, clienteID int64, in
 func semMotoristas(d *DiarioMock_t) {
 	d.On("PlanoMotoristas", mock.Anything, mock.Anything, mock.Anything).Return(diario.PlanoMotoristas_t{}).Maybe()
 	d.On("SalvarMotoristasDia", mock.Anything, int64(1), mock.Anything, mock.Anything).Return(nil).Maybe()
+	d.On("Listar", mock.Anything, int64(1), mock.Anything, mock.Anything).Return([]diario.Registro_t{}, nil).Maybe()
+	d.On("ListarMotoristas", mock.Anything, int64(1), mock.Anything, mock.Anything).Return([]diario.Registro_t{}, nil).Maybe()
 }
 
 type OdometroMock_t struct{ mock.Mock }
@@ -508,4 +510,58 @@ func (s *ColetaSuite) TestErroAntesDaBuscaEPrazoVencidoAindaGravamOFim() {
 	s.NoError(errCtxFim, "o fim é gravado mesmo com o pedido cancelado")
 	s.True(durante, "a busca em andamento aparece para o pedido manual (409)")
 	s.False(coleta.EmAndamento(1), "a trava do cliente é liberada")
+}
+
+// caso Xtsul 30/11: no reinício do servidor a API devolveu ontem sem km e a busca trocou o dia bom por um dia zerado
+func (s *ColetaSuite) TestDiaZeradoNaoSobrescreveDiaQueTinhaKm() {
+	s.diario = new(DiarioMock_t)
+	s.svc = coleta.NewColetaCom(coleta.Deps_t{
+		Repo: s.repo, API: s.api, Clientes: s.cli, Diario: s.diario, Odometro: s.odo, Premiacao: s.prem,
+		Agora: func() time.Time { return s.agora }, Dias: 3,
+	})
+	s.diario.On("MontarDia", int64(1), mock.Anything, mock.Anything, mock.Anything).Return([]diario.Registro_t{{Placa: "ABC1D23"}})
+	s.diario.On("DiasComIndicadores", mock.Anything, int64(1), mock.Anything, mock.Anything).Return(map[string]bool{}, nil)
+	s.diario.On("Listar", mock.Anything, int64(1), "2026-10-23", "2026-10-23").Return([]diario.Registro_t{{Placa: "ABC1D23", Rodou: true}}, nil)
+	s.diario.On("SalvarDia", mock.Anything, int64(1), mock.Anything, mock.Anything).Return(nil)
+	semMotoristas(s.diario)
+	s.repo.On("Buscar", mock.Anything, int64(1)).Return(coleta_repo.SituacaoRow_t{}, nil)
+	s.api.On("Estatisticas", mock.Anything, "tk", mock.Anything, mock.Anything).Return([]gobraxapi.EstatisticaRec_t{}, nil)
+	s.api.On("Performance", mock.Anything, "tk", mock.Anything, mock.Anything).Return([]gobraxapi.PerformanceRec_t{}, nil)
+	var ultimo *string
+	s.repo.On("MarcarFim", mock.Anything, int64(1), coleta.SituacaoOk, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Run(func(a mock.Arguments) { ultimo = a.Get(5).(*string) }).Return(nil)
+
+	_, err := s.svc.Executar(s.ctx, 1)
+
+	s.Require().NoError(err)
+	s.diario.AssertNotCalled(s.T(), "SalvarDia", mock.Anything, int64(1), "2026-10-23", mock.Anything)
+	s.diario.AssertCalled(s.T(), "SalvarDia", mock.Anything, int64(1), "2026-10-22", mock.Anything) // não tinha km antes: grava
+	s.diario.AssertCalled(s.T(), "SalvarDia", mock.Anything, int64(1), "2026-10-24", mock.Anything) // hoje (parcial) sempre grava
+	s.Require().NotNil(ultimo)
+	s.Equal("2026-10-22", *ultimo, "o dia mantido volta na próxima busca e o robô espera por ele")
+}
+
+func (s *ColetaSuite) TestRespostaSemMotoristasNaoApagaOsMotoristasSalvos() {
+	s.diario = new(DiarioMock_t)
+	s.svc = coleta.NewColetaCom(coleta.Deps_t{
+		Repo: s.repo, API: s.api, Clientes: s.cli, Diario: s.diario, Odometro: s.odo, Premiacao: s.prem,
+		Agora: func() time.Time { return s.agora }, Dias: 3,
+	})
+	s.diario.On("MontarDia", int64(1), mock.Anything, mock.Anything, mock.Anything).Return([]diario.Registro_t{{Placa: "ABC1D23", Rodou: true}})
+	s.diario.On("DiasComIndicadores", mock.Anything, int64(1), mock.Anything, mock.Anything).Return(map[string]bool{}, nil)
+	s.diario.On("SalvarDia", mock.Anything, int64(1), mock.Anything, mock.Anything).Return(nil)
+	s.diario.On("PlanoMotoristas", mock.Anything, mock.Anything, mock.Anything).Return(diario.PlanoMotoristas_t{})
+	s.diario.On("ListarMotoristas", mock.Anything, int64(1), "2026-10-23", "2026-10-23").Return([]diario.Registro_t{{Placa: "ABC1D23", Motorista: "FULANO", Rodou: true}}, nil)
+	s.diario.On("ListarMotoristas", mock.Anything, int64(1), mock.Anything, mock.Anything).Return([]diario.Registro_t{}, nil)
+	s.diario.On("SalvarMotoristasDia", mock.Anything, int64(1), mock.Anything, mock.Anything).Return(nil)
+	s.repo.On("Buscar", mock.Anything, int64(1)).Return(coleta_repo.SituacaoRow_t{}, nil)
+	s.api.On("Estatisticas", mock.Anything, "tk", mock.Anything, mock.Anything).Return([]gobraxapi.EstatisticaRec_t{}, nil)
+	s.api.On("Performance", mock.Anything, "tk", mock.Anything, mock.Anything).Return([]gobraxapi.PerformanceRec_t{}, nil)
+	s.repo.On("MarcarFim", mock.Anything, int64(1), coleta.SituacaoOk, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+
+	_, err := s.svc.Executar(s.ctx, 1)
+
+	s.Require().NoError(err)
+	s.diario.AssertNotCalled(s.T(), "SalvarMotoristasDia", mock.Anything, int64(1), "2026-10-23", mock.Anything)
+	s.diario.AssertCalled(s.T(), "SalvarMotoristasDia", mock.Anything, int64(1), "2026-10-22", mock.Anything)
 }

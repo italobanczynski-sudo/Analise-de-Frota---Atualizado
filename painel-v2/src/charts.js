@@ -186,8 +186,8 @@ function calDay(key,t){
 function calDayHtml(D){
   const {m,s}=D;const def=CLIENT_DEFS.find(c=>c.id===D.vcid)||{};const iso=dIso(D.t);
   const cor={g:'var(--ok)',y:'var(--warn)',r:'var(--bad)',e:'var(--soft)'},corT={g:'var(--ok-t)',y:'var(--warn-t)',r:'var(--bad-t)',e:'var(--muted)'},bd={g:'ok',y:'warn',r:'bad',e:'n'};
-  const fv=v=>fmt.n(v,m.d)+m.u;const cl=calCls(D.val,m);const faixa=cl==='e'?'':m.leg[{g:0,y:1,r:2}[cl]];
-  const quem=D.id?(D.porMot?'Motorista '+D.id:'Veículo '+D.id):(def.name?def.name+' · ':'')+'frota inteira';
+  /* % com uma casa: 54,6% (abaixo de 55) e 55,3% não aparecem os dois como "55%" com cores diferentes */const fv=v=>fmt.n(v,m.u==='%'?Math.max(m.d,1):m.d)+m.u;const cl=calCls(D.val,m);const faixa=cl==='e'?'':m.leg[{g:0,y:1,r:2}[cl]];
+  const quem=D.id?(D.porMot?D.id:'Veículo '+D.id):(def.name?def.name+' · ':'')+'frota inteira';
   const head=`<div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start"><div style="min-width:0"><div class="tag">Desempenho do dia</div><h2 id="cday-t" style="font-size:24px;font-weight:900;margin:2px 0">${fmt.dmy(iso)}</h2><div class="muted">${DIAS_SEM[wdOf(D.t)]} · ${esc(quem)}</div></div><button class="btn ghost sm" data-act="ov-close" aria-label="Fechar">${ico('x',14)}</button></div>`;
   if(!s)return head+`<div class="card empty" style="margin-top:16px"><b>Sem rodagem neste dia</b>${D.id?'Nenhum registro válido deste '+(D.porMot?'motorista':'veículo')+' no dia.':'Nenhum veículo da frota com registro válido no dia.'}</div><div class="row" style="margin-top:16px"><button class="btn ghost" data-act="ov-close">Fechar</button></div>`;
   const ind=`<div class="cday-ind"><i style="background:${cor[cl]}"></i><div><div class="tag">${esc(m.name)}${D.id?'':' da frota'}</div><div class="num cday-v" style="color:${corT[cl]}">${D.val==null?'sem dado':fv(D.val)}</div></div>${faixa?`<span class="badge ${bd[cl]}">${esc(faixa)}</span>`:''}</div>${D.porMot&&!D.id?'<div class="xs muted" style="margin:-6px 0 12px">Valor do ponto no calendário dos motoristas (registros de cada vínculo). O resumo abaixo soma todos os veículos da frota.</div>':''}`;

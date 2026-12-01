@@ -142,6 +142,37 @@ function varredura(rotas, longo) {
     rel.push({ r: 'topo · saudação "' + t + '", sem busca no topo ' + (foco ? 'ok' : 'falhou') + ', título "' + document.title + '"', len: 99, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !esp.test(t) || !foco || !titulo });
     if (document.activeElement) document.activeElement.blur();
   });
+  // calendário de desempenho: clicar num dia com dado abre o desempenho do dia (data certa e itens); dia sem dado mostra
+  // "Sem rodagem neste dia". Frota inteira (Visão geral) e um só veículo/motorista (painel do condutor); Esc fecha.
+  ['geral', 'motoristas?aba=lista'].forEach(function (r) {
+    var esp = null, ponto = null;
+    var dma = function (t) { var s = new Date(t * 864e5).toISOString(); return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4); };
+    var gaveta = function () { var d = document.querySelector('.drawer'); return d ? { t: d.innerText, h: (d.querySelector('h2') || {}).innerText || '', n: d.querySelectorAll('.li[data-act]').length } : null; };
+    fila.push(function () { location.hash = '#/' + r; }, function () {}, function () {}, function () {
+      var ds = [].slice.call(document.querySelectorAll('#view .dotcal .d[data-act=cal-day]'));
+      ponto = ds.filter(function (d) { return !d.classList.contains('e'); }).pop() || null;
+      if (ponto) { esp = dma(+ponto.dataset.t); ponto.focus(); ponto.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); }
+    }, function () {}, function () {
+      var g = gaveta(), ok = ponto && ponto.getAttribute('tabindex') === '0' && /\d\d\/\d\d\/\d{4}/.test(ponto.getAttribute('aria-label') || '');
+      rel.push({ r: 'calendário · dia com dado · ' + r + ' (' + esp + ', ' + (g ? g.n : 0) + ' itens)', len: g ? g.t.length : 0, erros: erros.splice(0), sus: g && /NaN|undefined/.test(g.t) ? 1 : 0, ctx: g && /NaN|undefined/.test(g.t) ? [g.t.slice(0, 200)] : [], attr: [],
+        falhou: !ok || !g || g.h !== esp || !g.n || !/Desempenho do dia/i.test(g.t) || /Sem rodagem/.test(g.t) });
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    }, function () {
+      var fechou = !document.querySelector('.drawer');
+      // dia sem rodagem: um ponto vazio do calendário ou, se todos os dias tiverem dado, um dia antes do primeiro dado
+      var d0 = document.querySelector('#view .dotcal .d[data-act=cal-day]');
+      ponto = [].filter.call(document.querySelectorAll('#view .dotcal .d[data-act=cal-day]'), function (d) { return /sem rodagem/.test(d.getAttribute('aria-label')); })[0] || null;
+      if (!ponto && d0) { ponto = d0.cloneNode(); ponto.dataset.t = +d0.dataset.t - 400; d0.parentNode.appendChild(ponto); }
+      esp = ponto ? dma(+ponto.dataset.t) : null;
+      if (!fechou) esp = 'Esc não fechou';
+      if (ponto) ponto.click();
+    }, function () {}, function () {
+      var g = gaveta();
+      rel.push({ r: 'calendário · dia sem rodagem · ' + r + ' (' + esp + ')', len: g ? g.t.length : 0, erros: erros.splice(0), sus: g && /NaN|undefined|—/.test(g.t) ? 1 : 0, ctx: g && /NaN|undefined|—/.test(g.t) ? [g.t.slice(0, 200)] : [], attr: [],
+        falhou: !g || g.h !== esp || !/Sem rodagem neste dia/.test(g.t) || g.n > 0 });
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    }, function () {});
+  });
   // gaveta de veículo e troca de cliente
   fila.push(function () { location.hash = '#/geral'; }, function () { location.hash = '#/frota?aba=visao'; }, function () { var t = document.querySelector('#view tr.click'); if (t) t.click(); }, function () {
     var d = document.querySelector('.drawer'); rel.push({ r: 'gaveta do veículo', len: d ? d.innerText.length : 0, erros: erros.splice(0), sus: d && /NaN|undefined/.test(d.innerText) ? 1 : 0, ctx: [], attr: [], falhou: !d });

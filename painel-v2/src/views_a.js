@@ -8,6 +8,9 @@ const pageH=(t,sub,right='')=>`<div class="page-h rise"><div><h1>${t}</h1><p>${s
 const infoDot=(titulo,html,o={})=>`<details class="info-dot${o.dark?' dk':''}${o.left?' lf':''}${o.wide?' wd':''}"><summary title="${esc(titulo)}" aria-label="${esc(titulo)}">!</summary><div class="info-pop"><b>${esc(titulo)}</b>${html}</div></details>`;
 const cardH=(t,sub,right='')=>`<div class="card-h"><div><h2>${t}</h2>${sub?`<div class="sub">${sub}</div>`:''}</div>${right?`<div class="row">${right}</div>`:''}</div>`;
 
+/* cartão de KPI com ícone (Visão geral e Saúde do cliente) */
+const kpiCard=(label,val,delta,note,icon,cls='')=>`<div class="card kpi kp2 lift rise ${cls}"><span class="kico k-${icon}" aria-hidden="true">${ico(icon,26)}</span><div class="tag">${label}</div><div class="v">${val}</div><div>${delta} <span class="dl-n">${note||''}</span></div></div>`;
+
 function suspCount(C){return suspRecs(C.cid,ST).filter(r=>r.t>=C.P.from&&r.t<=C.P.to).length}
 function cmpShort(C){return C.prev.dataDays<C.P.clen*ST.rules.minCmpPct/100}
 
@@ -34,7 +37,7 @@ function vOverview(C){
   if(!['kmpl','br100','score','idle'].includes(u.ovMetric))u.ovMetric='kmpl';const md=metricDef(u.ovMetric);
   const ds=dailySeries(C.cid,ST,P.from,P.to);const wk=weeklySeries(C.cid,ST,P.from,P.to);
   const sc=statusCounts(C);const gl=C.gl;const ec=C.ec;
-  const k=(label,val,delta,note,icon,cls='')=>`<div class="card kpi kp2 lift rise ${cls}"><span class="kico k-${icon}" aria-hidden="true">${ico(icon,26)}</span><div class="tag">${label}</div><div class="v">${val}</div><div>${delta} <span class="dl-n">${note||''}</span></div></div>`;
+  const k=kpiCard;
   const kpis=[
     k('Média de consumo',count(cur.kmpl,2)+'<small>km/l</small>',dl(pc(cur.kmpl,prev.kmpl),true),'vs '+(S.compare==='mes'?'mesmos dias do mês anterior':'período anterior'),'fuel'),
     k(ec.money!=null&&ec.money<0?'Diesel gasto a mais':'Diesel economizado',ec.money!=null?count(Math.abs(ec.money),0,'R$ '):'sem dado',ec.lit!=null?`<span class="dl ${ec.lit>=0?'good':'bad'}">${fmt.n(Math.abs(ec.lit),0)} L</span>`:'',`vs. linha de base do projeto ${confBadge(C)}`,'dollar'),
@@ -66,36 +69,46 @@ function vOverview(C){
 }
 
 /* ---------- SAÚDE DO CLIENTE ---------- */
+/* mesmo padrão das outras telas: título fixo, cliente e período no subtítulo, abas, linha de KPIs e cartões */
 async function vRetention(C){
   const u=S.u;const tabs=tabsHtml([['cliente','Cliente'],['carteira','Carteira de clientes']],u.retTab,'ret-tab');
-  if(u.retTab==='carteira')return pageH('Saúde dos clientes','Risco de cancelamento de cada cliente, calculado com os resultados Gobrax da frota')+tabs+await vPortfolio(C);
+  const pdf=`<button class="btn ghost" data-act="print">${ico('download',16)} Exportar PDF</button>`;
+  if(u.retTab==='carteira')return pageH('Saúde do cliente',`Todos os clientes · ${spanCmp(C)}`,pdf)+tabs+await vPortfolio(C);
   const cid=C.cid,start=dIdx(C.def.start);const from=Math.max(start,T0-59);
   const days=[];for(let t=from;t<=T0;t++)days.push(t);
   const vals=days.map(t=>metrics(cid,ST,Math.max(start,t-6),t).kmpl);
-  const chart=lineChart({labels:days.map(t=>fmt.dm(dIso(t))),series:[{vals,color:'var(--laranja)',area:true}],h:340,yfmt:v=>fmt.n(v,2),tip:i=>vals[i]!=null?`<b>${fmt.dm(dIso(days[i]))}</b><br>Média de 7 dias: ${fmt.n(vals[i],2)} km/l`:'',aria:'Consumo, média móvel de 7 dias'});
+  const chart=lineChart({labels:days.map(t=>fmt.dm(dIso(t))),series:[{vals,color:'var(--laranja)',area:true}],h:460,yfmt:v=>fmt.n(v,2),tip:i=>vals[i]!=null?`<b>${fmt.dm(dIso(days[i]))}</b><br>Média de 7 dias: ${fmt.n(vals[i],2)} km/l`:'',aria:'Consumo, média móvel de 7 dias'});
   const first=metrics(cid,ST,start,Math.min(T0,start+13)),last=metrics(cid,ST,T0-13,T0);const chg=first&&first.kmpl?pc(last.kmpl,first.kmpl):null;
   const hl=C.hl;const sig=hl.signals.map(s=>`<div class="stack" style="gap:4px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>${s.label}</b><span class="muted xs">${s.risk!=null?`peso ${fmt.n(s.share,0)}% · risco ${fmt.n(s.risk,0)}`:'sem dado'}</span></div><div class="btrack" style="height:8px"><div class="bfill" style="left:0;width:${s.risk!=null?s.risk:0}%;background:${s.risk>=60?'var(--bad)':s.risk>=35?'var(--warn)':'var(--ok)'}"></div></div><div class="xs muted">${esc(s.txt)}</div></div>`).join('');
   const st=C.st;const ratio=!st.noBase&&st.inv?clamp(st.econ/st.inv,0,3):0;
   const al=buildAlerts(C).filter(x=>!x.act);
   const alh=al.length?al.map(x=>`<a class="li" href="#/${x.r}" style="text-decoration:none;color:inherit"><div class="ava">${ico(x.ic,16)}</div><div style="flex:1"><b class="sm">${x.t}</b><div class="xs muted">${esc(x.s)}</div></div>${ico('chev',16)}</a>`).join(''):'<div class="empty"><b>Sem sinais de atenção</b></div>';
-  const mini=(t,v,bg)=>`<div class="card" style="padding:14px;box-shadow:none;background:${bg||'var(--soft)'}"><div class="xs muted">${t}</div><b class="num" style="font-size:22px">${v}</b></div>`;
-  return`${pageH('Saúde do cliente · '+esc(C.def.name),`${C.P.label} contra ${C.P.cmpArt}`,`<button class="btn ghost" data-act="print">${ico('download',16)} Exportar PDF</button>`)}
+  const kpis=[
+    kpiCard('Consumo · últimas 2 semanas',last.kmpl!=null?count(last.kmpl,2)+'<small>km/l</small>':'sem dado',dl(chg,true),'vs. primeiras 2 semanas do acompanhamento','fuel'),
+    kpiCard(st.noBase||st.econ>=0?'Diesel economizado':'Diesel gasto a mais',st.noBase?'sem dado':count(Math.abs(st.econ),0,'R$ '),'',st.noBase?'sem linha de base do projeto':`desde ${fmt.dm(dIso(st.ps))} · vs. linha de base do projeto`,'dollar'),
+    kpiCard('Cobertura do investimento',st.noBase||st.roi==null?'sem dado':count(st.roi,1)+'<small>×</small>',st.noBase||st.roi==null?'':`<span class="dl ${st.pays?'good':'bad'}">${st.pays?'se paga':'faltam '+fmt.brl(st.miss)}</span>`,st.noBase?'':`investido ${fmt.brl(st.inv)}`,'coin'),
+    kpiCard('Sinais de atenção',count(al.length,0),`<span class="dl ${al.length?'bad':'good'}">${al.length?'merecem olhar':'nada pendente'}</span>`,'neste cliente agora','alert')
+  ].join('');
+  return`${pageH('Saúde do cliente',`${esc(C.def.name)} · ${spanCmp(C)}`,pdf)}
   ${tabs}
-  <div class="grid g-main top">
-    <div class="card rise">${cardH('Consumo desde o início do acompanhamento','Média móvel de 7 dias, em km/l')}${chart}
-      <div class="grid g3" style="margin-top:14px;gap:12px">${mini('Primeiras 2 semanas',first&&first.kmpl?fmt.n(first.kmpl,2)+' km/l':'—')}${mini('Últimas 2 semanas',fmt.n(last.kmpl,2)+' km/l')}${mini('Mudança no período',dl(chg,true),chg==null?'var(--soft)':chg>=0?'var(--ok-s)':'var(--bad-s)')}</div></div>
-    <div class="card rise">${cardH('Índice de saúde',`${C.P.label} contra ${C.P.cmpArt}`,bandBadge(hl.band))}<div class="row" style="justify-content:center">${gauge(hl.idx,hl.band)}</div>${hl.piso?`<div class="xs" style="text-align:center;color:var(--warn-t);margin-top:6px"><b>Elevado para risco médio</b>: o projeto ainda não se paga (índice calculado: ${hl.calc}).</div>`:''}<div class="stack" style="margin-top:14px">${sig}</div><details style="margin-top:14px"><summary class="b sm" style="cursor:pointer">Como o índice é calculado</summary><ol class="sm muted" style="padding-left:18px"><li>Cada sinal vira um risco de 0 a 100 (0 é tudo bem).</li><li>O índice é a média ponderada dos riscos; sinal sem dado sai e os pesos se redistribuem.</li><li>Faixa: baixo abaixo de ${ST.rules.bandMedio}, médio de ${ST.rules.bandMedio} a ${ST.rules.bandAlto-1}, alto a partir de ${ST.rules.bandAlto}.</li><li>Cobertura do investimento (economia acumulada ÷ investimento, vs. linha de base do projeto): 1,2× ou mais = risco 0; de 1,0× a 1,2× = de 30 a 0; abaixo de 1,0× = 50 + 150 × (1 − cobertura).</li><li>Projeto que ainda não se paga fica no mínimo em risco médio.</li></ol><div class="xs muted">É um sinal para priorizar a conversa com o cliente, não uma previsão.</div></details></div>
+  <div class="grid g-kpi">
+    <div class="card brand kpi lift rise" style="overflow:hidden;text-align:center"><div class="swoosh"></div><div class="tag" style="color:var(--n600)">Índice de saúde</div>${gauge(hl.idx,hl.band)}<div>${bandBadge(hl.band)}</div>${hl.piso?`<div class="xs" style="color:var(--warn-t)"><b>Elevado para risco médio</b>: o projeto ainda não se paga (calculado: ${hl.calc}).</div>`:hl.top?`<div class="xs" style="color:var(--n600)">Pesa mais: ${esc(hl.top.label)}</div>`:''}</div>
+    ${kpis}
   </div>
-  <div class="grid g2 sec top">
-    <div class="card brand rise"><div class="swoosh"></div>${cardH('O projeto se paga?',`Desde ${fmt.dm(dIso(st.ps))} · ${esc(C.ec.b.rotulo)}`)}${st.noBase?'<div class="empty"><b>Sem dado</b>Sem linha de base: o início do acompanhamento não tem consumo válido.</div>':`<div class="stack"><div><div class="muted sm">Economia de diesel acumulada</div><b class="num" style="font-size:30px;color:${st.econ>=0?'var(--ok-t)':'var(--bad-t)'}">${fmt.brl(st.econ)}</b></div><div><div class="muted sm">Investido na Gobrax</div><b class="num" style="font-size:30px">${fmt.brl(st.inv)}</b></div><div class="btrack" style="height:12px;background:var(--a200)"><div class="bfill" style="left:0;width:${clamp(ratio/3*100,0,100)}%;background:${st.pays?'var(--ok)':'var(--bad)'}"></div><div style="position:absolute;top:-4px;bottom:-4px;left:33.3%;width:3px;background:var(--text)"></div></div><div class="sm" style="color:var(--n600)">${st.pays?`A economia cobre a mensalidade ${fmt.n(st.roi,1)} vez(es).`:`Faltam ${fmt.brl(st.miss)} para a economia cobrir o investimento.`}</div><a class="b sm" href="#/estudo">Abrir estudo do projeto</a></div>`}</div>
-    <div class="card rise">${cardH('Sinais de atenção','O que merece olhar agora neste cliente')}<div class="stack" style="gap:2px">${alh}</div></div>
+  <div class="grid g-main sec">
+    <div class="card rise">${cardH('Consumo desde o início do acompanhamento','Média móvel de 7 dias, em km/l')}${chart}</div>
+    <div class="card rise">${cardH('O que compõe o índice','Risco de cada sinal, de 0 (tudo bem) a 100',bandBadge(hl.band))}<div class="stack">${sig}</div><details style="margin-top:14px"><summary class="b sm" style="cursor:pointer">Como o índice é calculado</summary><ol class="sm muted" style="padding-left:18px"><li>Cada sinal vira um risco de 0 a 100 (0 é tudo bem).</li><li>O índice é a média ponderada dos riscos; sinal sem dado sai e os pesos se redistribuem.</li><li>Faixa: baixo abaixo de ${ST.rules.bandMedio}, médio de ${ST.rules.bandMedio} a ${ST.rules.bandAlto-1}, alto a partir de ${ST.rules.bandAlto}.</li><li>Cobertura do investimento (economia acumulada ÷ investimento, vs. linha de base do projeto): 1,2× ou mais = risco 0; de 1,0× a 1,2× = de 30 a 0; abaixo de 1,0× = 50 + 150 × (1 − cobertura).</li><li>Projeto que ainda não se paga fica no mínimo em risco médio.</li></ol><div class="xs muted">É um sinal para priorizar a conversa com o cliente, não uma previsão.</div></details></div>
+  </div>
+  <div class="grid g2 sec">
+    <div class="card brand rise"><div class="swoosh"></div>${cardH('O projeto se paga?',`Desde ${fmt.dm(dIso(st.ps))} · ${esc(C.ec.b.rotulo)}`,`<a class="b sm" href="#/estudo">Abrir estudo do projeto</a>`)}${st.noBase?'<div class="empty"><b>Sem dado</b>Sem linha de base: o início do acompanhamento não tem consumo válido.</div>':`<div class="stack"><div><div class="muted sm">Economia de diesel acumulada</div><b class="num" style="font-size:30px;color:${st.econ>=0?'var(--ok-t)':'var(--bad-t)'}">${fmt.brl(st.econ)}</b></div><div><div class="muted sm">Investido na Gobrax</div><b class="num" style="font-size:30px">${fmt.brl(st.inv)}</b></div><div class="btrack" style="height:12px;background:var(--a200)"><div class="bfill" style="left:0;width:${clamp(ratio/3*100,0,100)}%;background:${st.pays?'var(--ok)':'var(--bad)'}"></div><div style="position:absolute;top:-4px;bottom:-4px;left:33.3%;width:3px;background:var(--text)"></div></div><div class="sm" style="color:var(--n600)">${st.pays?`A economia cobre a mensalidade ${fmt.n(st.roi,1)} vez(es).`:`Faltam ${fmt.brl(st.miss)} para a economia cobrir o investimento.`}</div></div>`}</div>
+    <div class="card rise">${cardH('Sinais de atenção','O que merece olhar agora neste cliente',`<a class="b sm" href="#/plano">Abrir plano de ação</a>`)}<div class="stack" style="gap:2px">${alh}</div></div>
   </div>${adocaoBlock(C)}`;
 }
 async function vPortfolio(C){
   await Promise.all(CLIENT_DEFS.map(c=>DB.load(c.id)));const P=C.P;const rows=CLIENT_DEFS.map(def=>{
     const cur=metrics(def.id,ST,P.from,P.to),prev=metrics(def.id,ST,P.cf,P.ct);const sx=study(def.id,ST,dieselDe(def));const h=health(cur,prev,ST.rules,sx.noBase?null:{econ:sx.econ,inv:sx.inv},DB.fleets[def.id+DRV_SUF]?metrics(def.id+DRV_SUF,ST,P.from,P.to):null);const short=prev.dataDays<prev.len*ST.rules.minCmpPct/100;
     return`<tr class="click" data-act="client-open" data-id="${esc(def.id)}"><td><b>${esc(def.name)}</b><div class="xs muted">${def.vehicles} veículos</div></td><td>${bandBadge(h.band)} <b class="num">${h.idx}</b></td><td class="r">${dl(pc(cur.kmpl,prev.kmpl),true)}</td><td class="r">${short?'<span class="xs muted" data-tt="Base de comparação curta">base curta</span>':dl(pc(cur.km/cur.len,prev.km/prev.len),true)}</td><td class="r num">${fmt.n(cur.score,0)}</td><td class="r">${ico('chev',16)}</td></tr>`}).join('');
-  return`<div class="card rise">${cardH('Carteira de clientes',`${P.label} contra ${P.cmpArt}`)}<div class="scroll-x"><table class="tbl"><thead><tr><th>Cliente</th><th>Risco</th><th class="r">Consumo</th><th class="r">Km por dia</th><th class="r">Nota</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  return`<div class="card rise">${cardH('Carteira de clientes',`Risco de cancelamento de cada cliente · ${spanCmp(C)}`)}<div class="scroll-x"><table class="tbl"><thead><tr><th>Cliente</th><th>Risco</th><th class="r">Consumo</th><th class="r">Km por dia</th><th class="r">Nota</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
 
 /* ---------- ESTUDO ---------- */

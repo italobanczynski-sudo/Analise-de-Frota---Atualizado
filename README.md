@@ -9,9 +9,11 @@ O painel clássico (`index.html` antigo, GitHub Pages e `/painel/classico`) saiu
 | Pasta ou arquivo | O que é |
 |---|---|
 | `painel-v2/` | O painel, com a identidade visual Gobrax, servido em `/painel` na plataforma com os dados reais. Veja [painel-v2/README.md](painel-v2/README.md) |
-| `index.html` | Só leva o endereço antigo do GitHub Pages para a plataforma |
+| `index.html`, `.nojekyll` | Só leva o endereço antigo do GitHub Pages para a plataforma |
 | `robo-whatsapp/` | Robô em Node que roda num computador e, todo dia às 08:00, manda as Mensagens do dia pelo WhatsApp Web a cada motorista com telefone cadastrado e marca como enviada. Contra os Termos do WhatsApp: usar um número só para isso. Senha, sessão e logs fora do Git |
 | `servidor/` | Plataforma em Go: login, perfis, busca automática, banco e API. Veja [servidor/README.md](servidor/README.md) |
+| `testes/` | Testes do painel (`node testes/painel-v2/rodar.js`), rodados também no GitHub Actions |
+| `.github/workflows/` | GitHub Actions: testes a cada envio e chamada a `/saude` a cada 10 min para o servidor grátis não dormir |
 | `render.yaml` | Implantação na nuvem no Render (plano grátis: https://analise-de-frota.onrender.com) |
 | `.vscode/`, `.editorconfig`, `.gitattributes` | Padrão do projeto: ícones coloridos, formatação igual em qualquer editor e fim de linha LF |
 

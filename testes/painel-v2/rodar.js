@@ -245,12 +245,128 @@ async function fotos(dir) {
   srv.close();
 }
 
+/* ---------- verificações de cálculo (sem navegador): as contas de data.js e charts.js num contexto isolado ----------
+   Carrega as mesmas partes do dist (o JS do arquivo montado, sem a interface) e confere fórmulas e coerência entre telas. */
+function jsDoDist() {
+  const h = fs.readFileSync(HTML, 'utf8');
+  const i = h.indexOf("(function(){'use strict';"), f = h.lastIndexOf('boot();');
+  if (i < 0 || f < 0) throw new Error('JS do painel não encontrado no dist');
+  // o corpo do IIFE, sem chamar boot(): as funções de cálculo ficam no escopo do script
+  return h.slice(i + "(function(){'use strict';".length, f).replace(/<\\\/script>/g, '</script>');
+}
+async function calculos() {
+  const vm = require('vm');
+  const ctx = vm.createContext({ console, setTimeout, clearTimeout, Intl, Date, Math, JSON, Promise, Set, Map, Object, Array, Number, String, isFinite, location: { protocol: 'file:' } });
+  const teste = function () {
+    const erros = []; let n = 0;
+    const ok = (c, msg) => { n++; if (!c) erros.push(msg); };
+    const perto = (a, b, msg, tol) => ok(a != null && b != null && Math.abs(a - b) <= (tol || 1e-6) * Math.max(1, Math.abs(b)), msg + ' (' + a + ' x ' + b + ')');
+    const semNaN = (o, campos, msg) => campos.forEach((c) => ok(o[c] === null || o[c] === undefined || isFinite(o[c]), msg + ': ' + c + '=' + o[c]));
+    return (async () => {
+      // 1) médias ponderadas por km; campo nulo fora da média; freadas só nos dias com freada
+      const a = aggregate([{ veh: 'A', t: 1, km: 100, l: 50, gr: 50, br: 10, id: null, hm: 10 }, { veh: 'A', t: 2, km: 300, l: 100, gr: 70, br: null, id: 20, hm: 5 }]);
+      perto(a.kmpl, 400 / 150, 'km/l = soma km ÷ soma litros');
+      perto(a.green, (100 * 50 + 300 * 70) / 400, 'faixa verde ponderada pelos km');
+      perto(a.idle, 20, 'motor ocioso nulo fica fora da média');
+      perto(a.br100, 10, 'freadas /100 km só nos km dos dias com freada');
+      perto(a.idleHp, 20, 'parado ligado em horas só nos dias com horas e %');
+      // 2) motorista que trocou de veículo no mesmo dia: um dia trabalhado, não dois
+      const d = aggregate([{ veh: 'Fulano', t: 5, km: 200, l: 80 }, { veh: 'Fulano', t: 5, km: 100, l: 40 }, { veh: 'Fulano', t: 6, km: 300, l: 120 }]);
+      ok(d.n === 2, 'dias trabalhados contam dias distintos (n=' + d.n + ')');
+      perto(d.kmDay, 300, 'km por dia trabalhado do motorista');
+      // 3) períodos: comparação nunca encosta no período atual; "mês anterior" de 7 dias não vira ~55 dias
+      ['month', '7d', '30d', '90d'].forEach((p) => ['mes', 'ant'].forEach((c) => {
+        const P = resolvePeriod({ period: { preset: p }, compare: c });
+        ok(P.len > 0 && P.clen > 0 && P.ct < P.from && P.cf <= P.ct && P.to === T0, 'período ' + p + '/' + c + ' inválido: ' + JSON.stringify(P));
+        if (c === 'mes' && p !== 'month' && p !== '90d') ok(P.clen <= P.len + 3, 'mês anterior de ' + p + ' com ' + P.clen + ' dias');
+        if (c === 'mes' && p === 'month') ok(dIso(P.cf).slice(8) === '01' && P.ct === P.from - 1, 'Mês atual compara com o mês anterior inteiro');
+        if (c === 'ant') ok(P.clen === P.len, 'período anterior com o mesmo tamanho');
+      }));
+      const inv = resolvePeriod({ period: { preset: 'custom', from: dIso(T0 - 3), to: dIso(T0 - 10) }, compare: 'ant' });
+      ok(inv.len === 8 && inv.from === T0 - 10, 'personalizado com datas invertidas');
+      try { const vaz = resolvePeriod({ period: { preset: 'custom', from: '', to: '' }, compare: 'ant' }); ok(vaz.len === 30 && isFinite(vaz.from), 'personalizado sem datas vira 30 dias'); }
+      catch (e) { ok(false, 'personalizado sem datas: ' + e.message); }
+      // 4) índice de saúde: 1 dia do mês atual contra 30 do anterior, no mesmo ritmo diário, não é queda de engajamento
+      const H = health({ km: 500, len: 1, n: 10, active: 10, dataDays: 1, score: null, kmpl: 2, byVeh: {} },
+        { km: 15000, len: 30, n: 300, active: 30, dataDays: 30, score: null, kmpl: 2, byVeh: {} }, DEFAULT_RULES, null, null);
+      const eng = H.signals.find((s) => s.k === 'eng');
+      ok(eng && eng.risk === 0, 'engajamento com janelas de tamanhos diferentes (risco ' + (eng && eng.risk) + ')');
+      ok(H.idx >= 0 && H.idx <= 100 && isFinite(H.idx), 'índice de saúde entre 0 e 100');
+      // 5) cliente simulado inteiro: coerência entre telas
+      for (const def of CLIENT_DEFS) {
+        await DB.load(def.id);
+        const P = resolvePeriod({ period: { preset: '30d' }, compare: 'ant' });
+        const cur = metrics(def.id, ST, P.from, P.to), prev = metrics(def.id, ST, P.cf, P.ct);
+        semNaN(cur, ['km', 'l', 'kmpl', 'kmDay', 'br100', 'green', 'idle', 'score', 'speed'], def.id + ' métricas');
+        perto(Object.values(cur.byVeh).reduce((s, v) => s + v.km, 0), cur.km, def.id + ': km da frota = soma dos veículos');
+        perto(Object.values(cur.byVeh).reduce((s, v) => s + v.l, 0), cur.l, def.id + ': litros da frota = soma dos veículos');
+        const price = 6.5, ec = econOf(cur, price), gl = gainsLosses(cur, prev, price);
+        if (ec.money != null) perto(gl.reduce((s, g) => s + g.money, 0), ec.money, def.id + ': ganhos − perdas = diesel economizado', 1e-9);
+        const B = baseOf(def.id);
+        ok(B.pIni[1] < B.pAgora[0], def.id + ': linha de base e "agora" não se sobrepõem ' + JSON.stringify([B.pIni, B.pAgora]));
+        const st = study(def.id, ST, price);
+        if (!st.noBase) {
+          const em = st.months.reduce((s, m) => s + m.econ, 0), ew = st.weeks.length ? st.weeks[st.weeks.length - 1].cum : 0, ed = st.days.reduce((s, x) => s + x.econ, 0);
+          perto(em, st.econ, def.id + ': economia = soma dos meses');
+          perto(ew, st.econ, def.id + ': economia acumulada das semanas = dos meses', 1e-6);
+          perto(ed, st.econ, def.id + ': economia dia a dia = dos meses', 1e-6);
+          perto(st.weeks[st.weeks.length - 1].cumI, st.inv, def.id + ': investimento das semanas = dos meses', 1e-6);
+          perto(st.days.reduce((s, x) => s + x.inv, 0), st.inv, def.id + ': investimento dia a dia = dos meses', 1e-6);
+          const all = metrics(def.id, ST, st.ps, T0); perto(all.km / B.base - all.l, st.months.reduce((s, m) => s + m.lit, 0), def.id + ': litros economizados desde o início');
+        }
+        // 6) filtro por veículo não reaproveita o cache de outro veículo
+        const ids = Object.keys(cur.byVeh).slice(0, 2);
+        if (ids.length === 2) {
+          const m1 = metrics(def.id, ST, P.from, P.to, (x) => x === ids[0]), m2 = metrics(def.id, ST, P.from, P.to, (x) => x === ids[1]);
+          perto(m1.km, cur.byVeh[ids[0]].km, def.id + ': metrics filtrado (1º veículo)'); perto(m2.km, cur.byVeh[ids[1]].km, def.id + ': metrics filtrado (2º veículo)');
+        }
+        // 7) granularidades em ordem do tempo, sem buracos nem sobreposição
+        const C = { cid: def.id, def, P };
+        for (const g of ['semana', 'quinzena', 'mes']) {
+          const bs = buckets(C, g, null);
+          bs.forEach((b, i) => { ok(b.from <= b.to, g + ' com início depois do fim'); if (i) ok(b.from === bs[i - 1].to + 1, def.id + ' ' + g + ' fora de ordem: ' + bs[i - 1].label + ' → ' + b.label); });
+        }
+        // 8) premiação: ordenada pela nota, sem NaN
+        for (const ym of premMonths(def.id, ST)) {
+          const rows = premiacao(def.id, ST, ym);
+          rows.forEach((r, i) => { ok(isFinite(r.score) && isFinite(r.bonus) && r.bonus >= 0, def.id + ' premiação ' + ym + ' com número inválido'); if (i) ok(rows[i - 1].score >= r.score, def.id + ' premiação ' + ym + ' fora de ordem'); });
+        }
+      }
+      // 9) gráficos: sem NaN/Infinity no SVG, inclusive com valores vazios e negativos
+      const svgs = [dailyBars([null, 0.2, 0.5, null], ['a', 'b', 'c', 'd'], { avg: 0.3 }), dailyBars([null, null], ['a', 'b'], {}),
+        monthBars([{ label: 'jan', inv: 1000, econ: -1500, kmpl: 2 }, { label: 'fev', inv: 1000, econ: 2500, kmpl: null }], { base: 2.1, sub: true, extra: true }),
+        scatter([{ id: 'a', x: 2, y: 5, tip: '' }, { id: 'b', x: 2.2, y: -3, tip: '' }], { xMid: 9, yMid: 0, q: ['', '', '', ''], xl: '', yl: '' }),
+        radar(radarAxes({ kmpl: 2, br100: 10, green: null, idle: 5, score: 60, kmDay: 300 }, null, { kmpl: 2.1, br100: 12, green: null, idle: 6, score: 65, kmDay: 320 })),
+        diverging([{ l: 'x', v: 0 }, { l: 'y', v: -10 }]), compRows([{ id: 'a', name: 'A', val: 2, prev: null, ch: null }], { avg: null, up: true, d: 2, u: '' })];
+      svgs.forEach((s, i) => ok(!/NaN|Infinity|undefined/.test(s), 'gráfico ' + i + ' com NaN/Infinity/undefined'));
+      ok(/text-anchor="end">−R\$ /.test(monthBars([{ label: 'jan', inv: 100, econ: -1500 }], {})), 'eixo de R$ negativo como −R$');
+      // 10) acompanhamento de 50 dias (8 semanas do calendário com as pontas): base e "agora" não se sobrepõem
+      const t50 = { id: 't50', name: 'T50', start: dIso(T0 - 49), units: 1, unit: 100, vehicles: 1 };
+      const recs = []; for (let t = T0 - 49; t <= T0; t++) recs.push({ t, date: dIso(t), veh: 'A', km: 300, l: 150 });
+      CLIENT_DEFS.push(t50); DB.fleets.t50 = { vehicles: [{ id: 'A', driver: 'A' }], byId: { A: { id: 'A', driver: 'A' } }, recs, prem: [] };
+      const B50 = baseOf('t50');
+      ok(B50.pIni[1] < B50.pAgora[0], '50 dias: linha de base e "agora" se sobrepõem ' + JSON.stringify([B50.pIni, B50.pAgora]));
+      CLIENT_DEFS.pop(); delete DB.fleets.t50; DB.bump();
+      ok(!/<text[^>]*>Faixa verde</.test(svgs[4]), 'radar sem eixo quando a frota não tem o indicador');
+      return { n, erros };
+    })();
+  };
+  vm.runInContext(jsDoDist() + '\n;globalThis.__teste=' + teste.toString() + ';', ctx, { filename: 'analise-de-frota.js' });
+  let r;
+  try { r = await ctx.__teste(); } catch (e) { r = { n: 0, erros: ['exceção nas contas: ' + (e && e.stack || e)] }; }
+  console.log(`${r.erros.length ? 'XX' : 'ok'}  cálculos: ${r.n} verificações`);
+  r.erros.slice(0, 30).forEach((e) => console.log('      ' + e));
+  return r.erros.length;
+}
+
 (async () => {
   if (!fs.existsSync(HTML)) { console.error('Rode antes: python painel-v2/build.py'); process.exit(1); }
   const iF = process.argv.indexOf('--fotos');
   if (iF > 0) { await fotos(process.argv[iF + 1] || path.join(os.tmpdir(), 'painel-v2-fotos')); return; }
   const html = injetar(fs.readFileSync(HTML, 'utf8'));
   let falhas = 0;
+  falhas += await calculos();
+  if (process.argv.includes('--so-calculos')) process.exit(falhas ? 1 : 0);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'painel-v2-'));
   const arq = path.join(tmp, 'painel.html');
   fs.writeFileSync(arq, html);

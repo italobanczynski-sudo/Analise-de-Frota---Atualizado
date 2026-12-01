@@ -255,7 +255,10 @@ function validRecs(cid,store){
 function suspRecs(cid,store){return DB.fleets[cid].recs.filter(r=>{if(!isSusp(r,store.rules))return false;const fl=store.flags[flagId(cid,r)];if(fl==='confirmed'||fl==='ignored')return false;if(fl&&fl.l&&!isSusp({...r,l:fl.l},store.rules))return false;return true})}
 /* médias ponderadas pelos km; campo sem dado (null) fica fora da média daquele indicador */
 function aggregate(rs){
-  const o={km:0,l:0,br:0,brh:0,n:rs.length};const w={sp:[0,0],gr:[0,0],ifv:[0,0],id:[0,0],sc:[0,0],scd:[0,0],br:[0,0],brh:[0,0],emb:[0,0],fm:[0,0],pa:[0,0],exv:[0,0]};o.hm=0;o.idleH=0;
+  /* n = dias trabalhados (veículo×dia ou motorista×dia distintos): o motorista que trocou de veículo no mesmo dia
+     tem duas linhas em registros_motoristas, mas é um dia só (senão "dias trabalhados" dobra e "km por dia" cai pela metade) */
+  const dd=new Set();for(const r of rs)dd.add(r.veh+'|'+r.t);
+  const o={km:0,l:0,br:0,brh:0,n:dd.size};const w={sp:[0,0],gr:[0,0],ifv:[0,0],id:[0,0],sc:[0,0],scd:[0,0],br:[0,0],brh:[0,0],emb:[0,0],fm:[0,0],pa:[0,0],exv:[0,0]};o.hm=0;o.idleH=0;
   /* motor ligado parado em horas: horas de ignição (API) × % parado ligado (API); dia sem um dos dois fica fora */
   for(const r of rs){o.km+=r.km;o.l+=r.l;if(r.hm!=null&&r.id!=null&&r.hm>0){o.hm+=r.hm;o.idleH+=r.hm*r.id/100}
     for(const f in w){const v=r[f];if(v!=null&&isFinite(v)){w[f][0]+=(f==='br'||f==='brh')?v:v*r.km;w[f][1]+=r.km}}}
@@ -279,7 +282,8 @@ function premFleet(prem,from,to){
   const x=ant?calc(ant,ant):null;return x?{...x,stale:true}:null;
 }
 function metrics(cid,store,from,to,vehFilter){
-  const key=['m',cid,from,to,vehFilter||'',DB.ver].join('|');if(DB.cache.has(key))return DB.cache.get(key);
+  /* com filtro não guarda no cache: a chave seria o texto da função (x=>x===id é igual para todos os ids) */
+  const key=vehFilter?null:['m',cid,from,to,DB.ver].join('|');if(key&&DB.cache.has(key))return DB.cache.get(key);
   let rs=validRecs(cid,store).filter(r=>r.t>=from&&r.t<=to);
   if(vehFilter)rs=rs.filter(r=>vehFilter(r.veh));
   const m=aggregate(rs);m.len=to-from+1;m.from=from;m.to=to;m.cid=cid;
@@ -288,12 +292,13 @@ function metrics(cid,store,from,to,vehFilter){
   m.active=Object.keys(by).length;
   const days=new Set(rs.map(r=>r.t));m.dataDays=days.size;
   const f=DB.fleets[cid];m.total=f.vehicles.length;
-  /* Nota Gobrax da frota = a mesma conta da tela Premiação: média das notas dos motoristas no(s) mês(es) do período,
-     ponderada pelos km (quem não rodou fica fora). Vale mesmo quando a API não diz quem dirigia cada veículo. */
-  const pf=premFleet(f.prem,from,to);m.prem=pf;if(pf)m.score=pf.nota;
+  /* Nota Gobrax da frota = a mesma conta da tela Premiação ("Performance média"): média simples das notas dos motoristas
+     no(s) mês(es) do período. Vale mesmo quando a API não diz quem dirigia cada veículo. Só para a frota inteira:
+     com filtro de veículos, fica a nota dos próprios registros. */
+  const pf=vehFilter?null:premFleet(f.prem,from,to);m.prem=pf;if(pf)m.score=pf.nota;
   let last=f.lastComm;if(!last){last={};for(const r of f.recs)last[r.veh]=r.t}
   m.noSignal=Object.keys(last).filter(v=>last[v]<T0-3).map(v=>({id:v,days:T0-last[v]})).sort((a,b)=>b.days-a.days);
-  DB.cache.set(key,m);return m;
+  if(key)DB.cache.set(key,m);return m;
 }
 function dailySeries(cid,store,from,to,vehFilter){
   const rs=validRecs(cid,store).filter(r=>r.t>=from&&r.t<=to&&(!vehFilter||vehFilter(r.veh)));const by={};
@@ -312,10 +317,20 @@ function weeklySeries(cid,store,from,to){
 function resolvePeriod(st){
   const p=st.period;let from,to=T0;
   if(p.preset==='7d')from=T0-6;else if(p.preset==='30d')from=T0-29;else if(p.preset==='90d')from=T0-89;
-  else if(p.preset==='custom'){from=dIdx(p.from);to=dIdx(p.to)}
+  else if(p.preset==='custom'){
+    /* datas vazias ou invertidas (digitação no meio): últimos 30 dias / ordem trocada, nunca período negativo */
+    const ok=s=>/^\d{4}-\d\d-\d\d$/.test(String(s||''));from=ok(p.from)?dIdx(p.from):T0-29;to=ok(p.to)?dIdx(p.to):T0;
+    if(from>to){const x=from;from=to;to=x}}
   else{const d=new Date(T0*DAY);from=dIdx(d.toISOString().slice(0,8)+'01')}
   const len=to-from+1;let cf,ct,cl;
-  if(st.compare==='mes'){const d=new Date(from*DAY);const pm=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,1));cf=Math.round(pm/DAY);ct=from-1;cl='mês anterior ('+fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct))+')'}
+  if(st.compare==='mes'){const d=new Date(from*DAY);
+    /* período que começa no dia 1 (Mês atual): o mês anterior inteiro. Outros (7, 30, 90 dias, personalizado): a mesma
+       janela um mês antes (dia limitado ao fim do mês), sem encostar no período atual. Antes, "7 dias" comparava com
+       ~55 dias (do dia 1 do mês anterior até a véspera). */
+    const back=t=>{const x=new Date(t*DAY),y=x.getUTCFullYear(),m=x.getUTCMonth(),fimAnt=new Date(Date.UTC(y,m,0)).getUTCDate();return Math.round(Date.UTC(y,m-1,Math.min(x.getUTCDate(),fimAnt))/DAY)};
+    if(d.getUTCDate()===1){cf=Math.round(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,1)/DAY);ct=from-1}
+    else{cf=back(from);ct=Math.min(back(to),from-1)}
+    cl='mês anterior ('+fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct))+')'}
   else{ct=from-1;cf=ct-len+1;cl='período anterior ('+fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct))+')'}
   return{from,to,len,cf,ct,clen:ct-cf+1,label:fmt.dm(dIso(from))+' a '+fmt.dm(dIso(to)),cmpLabel:cl};
 }
@@ -328,7 +343,10 @@ function health(cur,prev,rules,cov,dcur){
   if(short){S.push({k:'uso',label:'Uso da frota',w:rules.wUso,risk:null,txt:shortTxt});S.push({k:'eng',label:'Engajamento dos motoristas',w:rules.wEng,risk:null,txt:shortTxt})}
   else{
   if(prev.km>0&&cur.km>=0){const ch=pct(cd,pd);S.push({k:'uso',label:'Uso da frota',w:rules.wUso,risk:ch>=0?0:clamp(-ch*3,0,100),txt:'Km por dia do calendário '+fmt.sp(ch)+' vs. período anterior'})}else S.push({k:'uso',label:'Uso da frota',w:rules.wUso,risk:null,txt:'Sem base de comparação'});
-  if(prev.n>0){const a=pct(cur.n/cur.len,prev.n/prev.len),b=pct(cur.active,prev.active);const part=x=>x<0?clamp(-x*2.8,0,100):0;S.push({k:'eng',label:'Engajamento dos motoristas',w:rules.wEng,risk:clamp((part(a)+part(b))/2,0,100),txt:cur.active+' veículos ativos (antes '+prev.active+') · '+fmt.sp(a)+' em dias trabalhados por dia'})}else S.push({k:'eng',label:'Engajamento dos motoristas',w:rules.wEng,risk:null,txt:'Sem base de comparação'});
+  /* veículos ativos (contagem distinta) só se comparam entre janelas de tamanho parecido: 1 dia do mês atual contra
+     30 do mês anterior derrubava o "ativos" e subia o risco todo início de mês. Nesses casos vale só a taxa diária. */
+  if(prev.n>0){const a=pct(cur.n/cur.len,prev.n/prev.len),cmpAt=cur.len>=prev.len*0.8&&cur.len<=prev.len*1.25,b=cmpAt?pct(cur.active,prev.active):null;const part=x=>x!=null&&x<0?clamp(-x*2.8,0,100):0;
+    S.push({k:'eng',label:'Engajamento dos motoristas',w:rules.wEng,risk:clamp(cmpAt?(part(a)+part(b))/2:part(a),0,100),txt:cur.active+' veículos ativos (antes '+prev.active+(cmpAt?'':', em '+prev.len+' dias')+') · '+fmt.sp(a)+' em dias trabalhados por dia'})}else S.push({k:'eng',label:'Engajamento dos motoristas',w:rules.wEng,risk:null,txt:'Sem base de comparação'});
   }
   if(cur.score!=null){const lv=clamp((70-cur.score)*2.5,0,100);let r=lv,t='Nota '+fmt.n(cur.score,1);if(prev.score!=null){const dr=Math.max(0,prev.score-cur.score);r=0.6*lv+0.4*clamp(dr*8,0,100);t+=' (antes '+fmt.n(prev.score,1)+')'}S.push({k:'nota',label:'Nota Gobrax',w:rules.wNota,risk:r,txt:t})}else S.push({k:'nota',label:'Nota Gobrax',w:rules.wNota,risk:null,txt:'Sem nota no período'});
   if(prev.kmpl&&cur.kmpl){const worse=Math.max(0,(prev.kmpl-cur.kmpl)/prev.kmpl*100);S.push({k:'cons',label:'Resultado de consumo',w:rules.wCons,risk:clamp(worse*5,0,100),txt:'Média '+fmt.n(cur.kmpl,2)+' km/l ('+fmt.sp(pct(cur.kmpl,prev.kmpl))+')'})}else S.push({k:'cons',label:'Resultado de consumo',w:rules.wCons,risk:null,txt:'Sem base de comparação'});
@@ -370,7 +388,9 @@ function baseOf(cid){
   cid=realCid(cid); /* motoristas usam a mesma linha de base da frota */
   const k='base|'+cid+'|'+DB.ver;if(DB.cache.has(k))return DB.cache.get(k);
   const def=CLIENT_DEFS.find(c=>c.id===cid);const ps=dIdx(def.start);const len=T0-ps+1;const half=ps+Math.floor(len/2)-1;
-  const curto=weeklySeries(cid,ST,ps,T0).length<8;
+  /* "menos de 8 semanas": contar semanas do calendário (com as pontas parciais) chega a 8 com só 44 dias, e aí as
+     primeiras e as últimas 4 semanas se sobrepunham (a base entrava no "agora"). Curto = menos de 56 dias. */
+  const curto=len<56;
   const pIni=curto?[ps,half]:[ps,ps+27],pAgora=curto?[half+1,T0]:[T0-27,T0];
   const first=metrics(cid,ST,pIni[0],pIni[1]);
   const o={ps,len,half,curto,pIni,pAgora,rotIni:curto?'primeira metade do período':'primeiras 4 semanas',rotAgora:curto?'segunda metade':'últimas 4 semanas',first,base:first.kmpl||null};
@@ -459,8 +479,10 @@ function premiacao(cid,store,ym){
   const f=DB.fleets[cid];const pym=prevMonth(ym);
   /* no servidor: o resultado oficial da premiação Gobrax (v2/driversOverview) quando existe para o mês */
   if(REAL.on&&f.prem&&f.prem.some(p=>p.mes===ym)){
-    const prevBy={};f.prem.filter(p=>p.mes===pym&&p.nota!=null).forEach(p=>prevBy[nkey(p.motorista)]=Math.round(p.nota));
-    return f.prem.filter(p=>p.mes===ym&&p.nota!=null).map(p=>({id:f.drvPlate[nkey(p.motorista)]||p.motorista,name:p.motorista,score:Math.round(p.nota),prev:prevBy[nkey(p.motorista)]??null,km:nv(p.km)||0,bonus:nv(p.premio)||0,official:true})).sort((x,y)=>y.score-x.score);
+    /* nota fora de 0 a 100 ou não numérica fica de fora (a mesma regra de premFleet e da nota diária) */
+    const okN=p=>{const n=nv(p.nota);return n!=null&&n>=0&&n<=100};
+    const prevBy={};f.prem.filter(p=>p.mes===pym&&okN(p)).forEach(p=>prevBy[nkey(p.motorista)]=Math.round(nv(p.nota)));
+    return f.prem.filter(p=>p.mes===ym&&okN(p)).map(p=>({id:f.drvPlate[nkey(p.motorista)]||p.motorista,name:p.motorista,score:Math.round(nv(p.nota)),prev:prevBy[nkey(p.motorista)]??null,km:nv(p.km)||0,bonus:nv(p.premio)||0,official:true})).sort((x,y)=>y.score-x.score);
   }
   const rs=validRecs(cid,store).filter(r=>r.date.slice(0,7)===ym);const by={};
   for(const r of rs)(by[r.veh]=by[r.veh]||[]).push(r);

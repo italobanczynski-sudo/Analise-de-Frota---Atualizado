@@ -3,8 +3,9 @@
    ===================================================================== */
 const _nf={};const nfc=d=>_nf[d]||(_nf[d]=new Intl.NumberFormat('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d}));
 const fmt={
-  n:(v,d=0)=>v==null||!isFinite(v)?'—':(v<0?'−':'')+nfc(d).format(Math.abs(v)),
-  brl:(v,d=0)=>v==null||!isFinite(v)?'—':(v<0?'−':'')+'R$ '+nfc(d).format(Math.abs(v)),
+  /* sem sinal quando o valor arredondado é zero (nada de "−0" ou "−R$ 0") */
+  n:(v,d=0)=>{if(v==null||!isFinite(v))return'—';const s=nfc(d).format(Math.abs(v));return(v<0&&/[1-9]/.test(s)?'−':'')+s},
+  brl:(v,d=0)=>{if(v==null||!isFinite(v))return'—';const s=nfc(d).format(Math.abs(v));return(v<0&&/[1-9]/.test(s)?'−':'')+'R$ '+s},
   sp:(v,d=1)=>v==null||!isFinite(v)?'—':(v>0.0001?'+':v<-0.0001?'−':'')+nfc(d).format(Math.abs(v))+'%',
   dm:iso=>iso.slice(8,10)+'/'+iso.slice(5,7),
   dmy:iso=>iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(0,4),
@@ -14,7 +15,8 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const $=(s,r=document)=>r.querySelector(s);const $$=(s,r=document)=>[...r.querySelectorAll(s)];
 function dl(v,goodUp=true,d=1,suffix='%'){
   if(v==null||!isFinite(v))return'<span class="dl flat">—</span>';
-  const good=Math.abs(v)<0.05?null:(v>0)===goodUp;const cls=good==null?'flat':good?'good':'bad';
+  /* goodUp nulo = variação neutra (ex.: litros gastos): sem verde nem vermelho */
+  const good=Math.abs(v)<0.05||goodUp==null?null:(v>0)===goodUp;const cls=good==null?'flat':good?'good':'bad';
   const s=(v>0.0001?'+':v<-0.0001?'−':'')+nfc(d).format(Math.abs(v))+suffix;return`<span class="dl ${cls}">${s}</span>`;
 }
 function count(v,d=0,pre='',suf=''){if(v==null||!isFinite(v))return'—';return`<span class="num" data-count="${v}" data-dec="${d}" data-pre="${esc(pre)}" data-suf="${esc(suf)}">${pre}${fmt.n(v,d)}${suf}</span>`}
@@ -108,6 +110,8 @@ function enhance(root,anim=true){
   $$('.rise',root).forEach((e,i)=>e.style.setProperty('--i',Math.min(i,14)));
   $$('.bfill',root).forEach((e,i)=>e.style.setProperty('--i',i));
   fitCharts(root);placeTabs(root);
+  /* div/tr clicáveis entram na ordem do Tab (Enter abre, ver bind) */
+  $$('[data-act]:not(button):not(a):not(input):not(select):not(textarea):not(label):not(.scrim)',root).forEach(e=>{if(!e.hasAttribute('tabindex'))e.tabIndex=0});
   try{initMaps(root)}catch(e){console.warn('mapa',e)}
   const els=$$('[data-count]',root);
   if(!anim||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -119,7 +123,9 @@ function enhance(root,anim=true){
 }
 function placeTabs(root=document){
   $$('.tabs',root).forEach(t=>{let ind=$('.tab-ind',t);if(!ind){ind=document.createElement('i');ind.className='tab-ind';t.appendChild(ind)}
-    const on=$('button.on',t);if(on){ind.style.width=on.offsetWidth+'px';ind.style.transform=`translateX(${on.offsetLeft}px)`}});
+    const on=$('button.on',t);if(on){ind.style.width=on.offsetWidth+'px';ind.style.transform=`translateX(${on.offsetLeft}px)`;
+      /* no celular as abas rolam de lado: a aba aberta fica sempre à vista */
+      if(t.scrollWidth>t.clientWidth&&(on.offsetLeft<t.scrollLeft||on.offsetLeft+on.offsetWidth>t.scrollLeft+t.clientWidth))t.scrollLeft=Math.max(0,on.offsetLeft-24)}});
 }
 function placeNav(){
   const nav=$('.nav');if(!nav)return;const on=$('a.on',nav);const ind=$('.nav-ind',nav);if(!ind)return;
@@ -131,7 +137,7 @@ function placeNav(){
 function tabsHtml(items,cur,act,extra=''){
   return`<div class="tabs" role="tablist">${items.map(([k,l,c])=>`<button role="tab" class="${k===cur?'on':''}" data-act="${act}" data-v="${k}" aria-selected="${k===cur}">${l}${c!=null?`<span class="cnt">${c}</span>`:''}</button>`).join('')}${extra}</div>`;
 }
-function segHtml(items,cur,act){return`<div class="seg">${items.map(([k,l])=>`<button class="${k===cur?'on':''}" data-act="${act}" data-v="${k}">${l}</button>`).join('')}</div>`}
+function segHtml(items,cur,act){return`<div class="seg" role="group">${items.map(([k,l])=>`<button class="${k===cur?'on':''}" data-act="${act}" data-v="${k}" aria-pressed="${k===cur}">${l}</button>`).join('')}</div>`}
 
 /* ---------- Estado persistente (preferências locais; nada de dado de cliente) ---------- */
 const LS_KEY='gbx-frota-v3';

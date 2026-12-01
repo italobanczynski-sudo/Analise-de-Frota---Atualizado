@@ -566,3 +566,28 @@ textarea.inp{resize:vertical;font:inherit}
 .print-head{display:none}
 @media print{.print-head{display:block;border:1px solid #999;border-radius:8px;padding:8px 12px;font-size:11px;margin-bottom:12px}}
 td.part{color:var(--n500);background:var(--soft)}
+
+/* ===== Telas pequenas (celular e tablet) ===== */
+.seg button{white-space:nowrap}
+.routebar{flex-wrap:wrap;gap:12px 24px}
+@media (max-width:900px){
+  /* barra do topo quebra em 3 linhas: fixa ela tomaria um quarto da tela */
+  .topbar{position:relative;backdrop-filter:none;background:transparent}
+  /* menu lateral por cima, com fundo escuro; tocar fora fecha */
+  .sidebar.open~.main::before{content:"";position:fixed;inset:0;background:rgba(43,43,43,.5);z-index:25;animation:fadeIn2 .25s ease both}
+  /* janelinhas do topo (período, diesel, alertas, conta) sempre dentro da tela */
+  .topbar .pop{position:fixed;top:12px;right:12px;left:auto;width:min(420px,calc(100vw - 24px));min-width:0!important;max-width:none!important;max-height:calc(100vh - 24px)!important;overflow:auto}
+  .kpstrip{grid-template-columns:repeat(2,minmax(0,1fr))}.kpstrip>div:first-child{grid-column:1/-1}
+  .kpstrip .gnota{max-width:220px;margin:0 auto}
+}
+@media (max-width:600px){
+  .view{padding:8px 14px 40px}
+  .card{padding:18px 16px}
+  .page-h{margin-bottom:16px}.page-h h1{font-size:26px}
+  .brow{gap:8px}.brow .bl{flex-basis:74px;font-size:13px}.brow .bv{flex-basis:76px;font-size:13px}
+  /* explicação do "!" abre dentro do fluxo, sem sair da tela */
+  .info-dot .info-pop,.info-dot.wd .info-pop{position:static;width:min(340px,calc(100vw - 64px));max-width:none;margin-top:8px}
+  .drawer{padding:18px 16px 40px}
+  .mapcol .lmap{height:420px!important}
+  .kpl .kv{font-size:19px}
+}

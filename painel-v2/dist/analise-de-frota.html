@@ -1239,6 +1239,31 @@ textarea.inp{resize:vertical;font:inherit}
 @media print{.print-head{display:block;border:1px solid #999;border-radius:8px;padding:8px 12px;font-size:11px;margin-bottom:12px}}
 td.part{color:var(--n500);background:var(--soft)}
 
+/* ===== Telas pequenas (celular e tablet) ===== */
+.seg button{white-space:nowrap}
+.routebar{flex-wrap:wrap;gap:12px 24px}
+@media (max-width:900px){
+  /* barra do topo quebra em 3 linhas: fixa ela tomaria um quarto da tela */
+  .topbar{position:relative;backdrop-filter:none;background:transparent}
+  /* menu lateral por cima, com fundo escuro; tocar fora fecha */
+  .sidebar.open~.main::before{content:"";position:fixed;inset:0;background:rgba(43,43,43,.5);z-index:25;animation:fadeIn2 .25s ease both}
+  /* janelinhas do topo (período, diesel, alertas, conta) sempre dentro da tela */
+  .topbar .pop{position:fixed;top:12px;right:12px;left:auto;width:min(420px,calc(100vw - 24px));min-width:0!important;max-width:none!important;max-height:calc(100vh - 24px)!important;overflow:auto}
+  .kpstrip{grid-template-columns:repeat(2,minmax(0,1fr))}.kpstrip>div:first-child{grid-column:1/-1}
+  .kpstrip .gnota{max-width:220px;margin:0 auto}
+}
+@media (max-width:600px){
+  .view{padding:8px 14px 40px}
+  .card{padding:18px 16px}
+  .page-h{margin-bottom:16px}.page-h h1{font-size:26px}
+  .brow{gap:8px}.brow .bl{flex-basis:74px;font-size:13px}.brow .bv{flex-basis:76px;font-size:13px}
+  /* explicação do "!" abre dentro do fluxo, sem sair da tela */
+  .info-dot .info-pop,.info-dot.wd .info-pop{position:static;width:min(340px,calc(100vw - 64px));max-width:none;margin-top:8px}
+  .drawer{padding:18px 16px 40px}
+  .mapcol .lmap{height:420px!important}
+  .kpl .kv{font-size:19px}
+}
+
 </style>
 </head>
 <body>
@@ -1509,7 +1534,10 @@ function validRecs(cid,store){
 function suspRecs(cid,store){return DB.fleets[cid].recs.filter(r=>{if(!isSusp(r,store.rules))return false;const fl=store.flags[flagId(cid,r)];if(fl==='confirmed'||fl==='ignored')return false;if(fl&&fl.l&&!isSusp({...r,l:fl.l},store.rules))return false;return true})}
 /* médias ponderadas pelos km; campo sem dado (null) fica fora da média daquele indicador */
 function aggregate(rs){
-  const o={km:0,l:0,br:0,brh:0,n:rs.length};const w={sp:[0,0],gr:[0,0],ifv:[0,0],id:[0,0],sc:[0,0],scd:[0,0],br:[0,0],brh:[0,0],emb:[0,0],fm:[0,0],pa:[0,0],exv:[0,0]};o.hm=0;o.idleH=0;
+  /* n = dias trabalhados (veículo×dia ou motorista×dia distintos): o motorista que trocou de veículo no mesmo dia
+     tem duas linhas em registros_motoristas, mas é um dia só (senão "dias trabalhados" dobra e "km por dia" cai pela metade) */
+  const dd=new Set();for(const r of rs)dd.add(r.veh+'|'+r.t);
+  const o={km:0,l:0,br:0,brh:0,n:dd.size};const w={sp:[0,0],gr:[0,0],ifv:[0,0],id:[0,0],sc:[0,0],scd:[0,0],br:[0,0],brh:[0,0],emb:[0,0],fm:[0,0],pa:[0,0],exv:[0,0]};o.hm=0;o.idleH=0;
   /* motor ligado parado em horas: horas de ignição (API) × % parado ligado (API); dia sem um dos dois fica fora */
   for(const r of rs){o.km+=r.km;o.l+=r.l;if(r.hm!=null&&r.id!=null&&r.hm>0){o.hm+=r.hm;o.idleH+=r.hm*r.id/100}
     for(const f in w){const v=r[f];if(v!=null&&isFinite(v)){w[f][0]+=(f==='br'||f==='brh')?v:v*r.km;w[f][1]+=r.km}}}
@@ -1533,7 +1561,8 @@ function premFleet(prem,from,to){
   const x=ant?calc(ant,ant):null;return x?{...x,stale:true}:null;
 }
 function metrics(cid,store,from,to,vehFilter){
-  const key=['m',cid,from,to,vehFilter||'',DB.ver].join('|');if(DB.cache.has(key))return DB.cache.get(key);
+  /* com filtro não guarda no cache: a chave seria o texto da função (x=>x===id é igual para todos os ids) */
+  const key=vehFilter?null:['m',cid,from,to,DB.ver].join('|');if(key&&DB.cache.has(key))return DB.cache.get(key);
   let rs=validRecs(cid,store).filter(r=>r.t>=from&&r.t<=to);
   if(vehFilter)rs=rs.filter(r=>vehFilter(r.veh));
   const m=aggregate(rs);m.len=to-from+1;m.from=from;m.to=to;m.cid=cid;
@@ -1542,12 +1571,13 @@ function metrics(cid,store,from,to,vehFilter){
   m.active=Object.keys(by).length;
   const days=new Set(rs.map(r=>r.t));m.dataDays=days.size;
   const f=DB.fleets[cid];m.total=f.vehicles.length;
-  /* Nota Gobrax da frota = a mesma conta da tela Premiação: média das notas dos motoristas no(s) mês(es) do período,
-     ponderada pelos km (quem não rodou fica fora). Vale mesmo quando a API não diz quem dirigia cada veículo. */
-  const pf=premFleet(f.prem,from,to);m.prem=pf;if(pf)m.score=pf.nota;
+  /* Nota Gobrax da frota = a mesma conta da tela Premiação ("Performance média"): média simples das notas dos motoristas
+     no(s) mês(es) do período. Vale mesmo quando a API não diz quem dirigia cada veículo. Só para a frota inteira:
+     com filtro de veículos, fica a nota dos próprios registros. */
+  const pf=vehFilter?null:premFleet(f.prem,from,to);m.prem=pf;if(pf)m.score=pf.nota;
   let last=f.lastComm;if(!last){last={};for(const r of f.recs)last[r.veh]=r.t}
   m.noSignal=Object.keys(last).filter(v=>last[v]<T0-3).map(v=>({id:v,days:T0-last[v]})).sort((a,b)=>b.days-a.days);
-  DB.cache.set(key,m);return m;
+  if(key)DB.cache.set(key,m);return m;
 }
 function dailySeries(cid,store,from,to,vehFilter){
   const rs=validRecs(cid,store).filter(r=>r.t>=from&&r.t<=to&&(!vehFilter||vehFilter(r.veh)));const by={};
@@ -1566,10 +1596,20 @@ function weeklySeries(cid,store,from,to){
 function resolvePeriod(st){
   const p=st.period;let from,to=T0;
   if(p.preset==='7d')from=T0-6;else if(p.preset==='30d')from=T0-29;else if(p.preset==='90d')from=T0-89;
-  else if(p.preset==='custom'){from=dIdx(p.from);to=dIdx(p.to)}
+  else if(p.preset==='custom'){
+    /* datas vazias ou invertidas (digitação no meio): últimos 30 dias / ordem trocada, nunca período negativo */
+    const ok=s=>/^\d{4}-\d\d-\d\d$/.test(String(s||''));from=ok(p.from)?dIdx(p.from):T0-29;to=ok(p.to)?dIdx(p.to):T0;
+    if(from>to){const x=from;from=to;to=x}}
   else{const d=new Date(T0*DAY);from=dIdx(d.toISOString().slice(0,8)+'01')}
   const len=to-from+1;let cf,ct,cl;
-  if(st.compare==='mes'){const d=new Date(from*DAY);const pm=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,1));cf=Math.round(pm/DAY);ct=from-1;cl='mês anterior ('+fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct))+')'}
+  if(st.compare==='mes'){const d=new Date(from*DAY);
+    /* período que começa no dia 1 (Mês atual): o mês anterior inteiro. Outros (7, 30, 90 dias, personalizado): a mesma
+       janela um mês antes (dia limitado ao fim do mês), sem encostar no período atual. Antes, "7 dias" comparava com
+       ~55 dias (do dia 1 do mês anterior até a véspera). */
+    const back=t=>{const x=new Date(t*DAY),y=x.getUTCFullYear(),m=x.getUTCMonth(),fimAnt=new Date(Date.UTC(y,m,0)).getUTCDate();return Math.round(Date.UTC(y,m-1,Math.min(x.getUTCDate(),fimAnt))/DAY)};
+    if(d.getUTCDate()===1){cf=Math.round(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,1)/DAY);ct=from-1}
+    else{cf=back(from);ct=Math.min(back(to),from-1)}
+    cl='mês anterior ('+fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct))+')'}
   else{ct=from-1;cf=ct-len+1;cl='período anterior ('+fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct))+')'}
   return{from,to,len,cf,ct,clen:ct-cf+1,label:fmt.dm(dIso(from))+' a '+fmt.dm(dIso(to)),cmpLabel:cl};
 }
@@ -1582,7 +1622,10 @@ function health(cur,prev,rules,cov,dcur){
   if(short){S.push({k:'uso',label:'Uso da frota',w:rules.wUso,risk:null,txt:shortTxt});S.push({k:'eng',label:'Engajamento dos motoristas',w:rules.wEng,risk:null,txt:shortTxt})}
   else{
   if(prev.km>0&&cur.km>=0){const ch=pct(cd,pd);S.push({k:'uso',label:'Uso da frota',w:rules.wUso,risk:ch>=0?0:clamp(-ch*3,0,100),txt:'Km por dia do calendário '+fmt.sp(ch)+' vs. período anterior'})}else S.push({k:'uso',label:'Uso da frota',w:rules.wUso,risk:null,txt:'Sem base de comparação'});
-  if(prev.n>0){const a=pct(cur.n/cur.len,prev.n/prev.len),b=pct(cur.active,prev.active);const part=x=>x<0?clamp(-x*2.8,0,100):0;S.push({k:'eng',label:'Engajamento dos motoristas',w:rules.wEng,risk:clamp((part(a)+part(b))/2,0,100),txt:cur.active+' veículos ativos (antes '+prev.active+') · '+fmt.sp(a)+' em dias trabalhados por dia'})}else S.push({k:'eng',label:'Engajamento dos motoristas',w:rules.wEng,risk:null,txt:'Sem base de comparação'});
+  /* veículos ativos (contagem distinta) só se comparam entre janelas de tamanho parecido: 1 dia do mês atual contra
+     30 do mês anterior derrubava o "ativos" e subia o risco todo início de mês. Nesses casos vale só a taxa diária. */
+  if(prev.n>0){const a=pct(cur.n/cur.len,prev.n/prev.len),cmpAt=cur.len>=prev.len*0.8&&cur.len<=prev.len*1.25,b=cmpAt?pct(cur.active,prev.active):null;const part=x=>x!=null&&x<0?clamp(-x*2.8,0,100):0;
+    S.push({k:'eng',label:'Engajamento dos motoristas',w:rules.wEng,risk:clamp(cmpAt?(part(a)+part(b))/2:part(a),0,100),txt:cur.active+' veículos ativos (antes '+prev.active+(cmpAt?'':', em '+prev.len+' dias')+') · '+fmt.sp(a)+' em dias trabalhados por dia'})}else S.push({k:'eng',label:'Engajamento dos motoristas',w:rules.wEng,risk:null,txt:'Sem base de comparação'});
   }
   if(cur.score!=null){const lv=clamp((70-cur.score)*2.5,0,100);let r=lv,t='Nota '+fmt.n(cur.score,1);if(prev.score!=null){const dr=Math.max(0,prev.score-cur.score);r=0.6*lv+0.4*clamp(dr*8,0,100);t+=' (antes '+fmt.n(prev.score,1)+')'}S.push({k:'nota',label:'Nota Gobrax',w:rules.wNota,risk:r,txt:t})}else S.push({k:'nota',label:'Nota Gobrax',w:rules.wNota,risk:null,txt:'Sem nota no período'});
   if(prev.kmpl&&cur.kmpl){const worse=Math.max(0,(prev.kmpl-cur.kmpl)/prev.kmpl*100);S.push({k:'cons',label:'Resultado de consumo',w:rules.wCons,risk:clamp(worse*5,0,100),txt:'Média '+fmt.n(cur.kmpl,2)+' km/l ('+fmt.sp(pct(cur.kmpl,prev.kmpl))+')'})}else S.push({k:'cons',label:'Resultado de consumo',w:rules.wCons,risk:null,txt:'Sem base de comparação'});
@@ -1624,7 +1667,9 @@ function baseOf(cid){
   cid=realCid(cid); /* motoristas usam a mesma linha de base da frota */
   const k='base|'+cid+'|'+DB.ver;if(DB.cache.has(k))return DB.cache.get(k);
   const def=CLIENT_DEFS.find(c=>c.id===cid);const ps=dIdx(def.start);const len=T0-ps+1;const half=ps+Math.floor(len/2)-1;
-  const curto=weeklySeries(cid,ST,ps,T0).length<8;
+  /* "menos de 8 semanas": contar semanas do calendário (com as pontas parciais) chega a 8 com só 44 dias, e aí as
+     primeiras e as últimas 4 semanas se sobrepunham (a base entrava no "agora"). Curto = menos de 56 dias. */
+  const curto=len<56;
   const pIni=curto?[ps,half]:[ps,ps+27],pAgora=curto?[half+1,T0]:[T0-27,T0];
   const first=metrics(cid,ST,pIni[0],pIni[1]);
   const o={ps,len,half,curto,pIni,pAgora,rotIni:curto?'primeira metade do período':'primeiras 4 semanas',rotAgora:curto?'segunda metade':'últimas 4 semanas',first,base:first.kmpl||null};
@@ -1713,8 +1758,10 @@ function premiacao(cid,store,ym){
   const f=DB.fleets[cid];const pym=prevMonth(ym);
   /* no servidor: o resultado oficial da premiação Gobrax (v2/driversOverview) quando existe para o mês */
   if(REAL.on&&f.prem&&f.prem.some(p=>p.mes===ym)){
-    const prevBy={};f.prem.filter(p=>p.mes===pym&&p.nota!=null).forEach(p=>prevBy[nkey(p.motorista)]=Math.round(p.nota));
-    return f.prem.filter(p=>p.mes===ym&&p.nota!=null).map(p=>({id:f.drvPlate[nkey(p.motorista)]||p.motorista,name:p.motorista,score:Math.round(p.nota),prev:prevBy[nkey(p.motorista)]??null,km:nv(p.km)||0,bonus:nv(p.premio)||0,official:true})).sort((x,y)=>y.score-x.score);
+    /* nota fora de 0 a 100 ou não numérica fica de fora (a mesma regra de premFleet e da nota diária) */
+    const okN=p=>{const n=nv(p.nota);return n!=null&&n>=0&&n<=100};
+    const prevBy={};f.prem.filter(p=>p.mes===pym&&okN(p)).forEach(p=>prevBy[nkey(p.motorista)]=Math.round(nv(p.nota)));
+    return f.prem.filter(p=>p.mes===ym&&okN(p)).map(p=>({id:f.drvPlate[nkey(p.motorista)]||p.motorista,name:p.motorista,score:Math.round(nv(p.nota)),prev:prevBy[nkey(p.motorista)]??null,km:nv(p.km)||0,bonus:nv(p.premio)||0,official:true})).sort((x,y)=>y.score-x.score);
   }
   const rs=validRecs(cid,store).filter(r=>r.date.slice(0,7)===ym);const by={};
   for(const r of rs)(by[r.veh]=by[r.veh]||[]).push(r);
@@ -1747,8 +1794,9 @@ function dayMessage(cid,store,veh,t){
    ===================================================================== */
 const _nf={};const nfc=d=>_nf[d]||(_nf[d]=new Intl.NumberFormat('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d}));
 const fmt={
-  n:(v,d=0)=>v==null||!isFinite(v)?'—':(v<0?'−':'')+nfc(d).format(Math.abs(v)),
-  brl:(v,d=0)=>v==null||!isFinite(v)?'—':(v<0?'−':'')+'R$ '+nfc(d).format(Math.abs(v)),
+  /* sem sinal quando o valor arredondado é zero (nada de "−0" ou "−R$ 0") */
+  n:(v,d=0)=>{if(v==null||!isFinite(v))return'—';const s=nfc(d).format(Math.abs(v));return(v<0&&/[1-9]/.test(s)?'−':'')+s},
+  brl:(v,d=0)=>{if(v==null||!isFinite(v))return'—';const s=nfc(d).format(Math.abs(v));return(v<0&&/[1-9]/.test(s)?'−':'')+'R$ '+s},
   sp:(v,d=1)=>v==null||!isFinite(v)?'—':(v>0.0001?'+':v<-0.0001?'−':'')+nfc(d).format(Math.abs(v))+'%',
   dm:iso=>iso.slice(8,10)+'/'+iso.slice(5,7),
   dmy:iso=>iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(0,4),
@@ -1758,7 +1806,8 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const $=(s,r=document)=>r.querySelector(s);const $$=(s,r=document)=>[...r.querySelectorAll(s)];
 function dl(v,goodUp=true,d=1,suffix='%'){
   if(v==null||!isFinite(v))return'<span class="dl flat">—</span>';
-  const good=Math.abs(v)<0.05?null:(v>0)===goodUp;const cls=good==null?'flat':good?'good':'bad';
+  /* goodUp nulo = variação neutra (ex.: litros gastos): sem verde nem vermelho */
+  const good=Math.abs(v)<0.05||goodUp==null?null:(v>0)===goodUp;const cls=good==null?'flat':good?'good':'bad';
   const s=(v>0.0001?'+':v<-0.0001?'−':'')+nfc(d).format(Math.abs(v))+suffix;return`<span class="dl ${cls}">${s}</span>`;
 }
 function count(v,d=0,pre='',suf=''){if(v==null||!isFinite(v))return'—';return`<span class="num" data-count="${v}" data-dec="${d}" data-pre="${esc(pre)}" data-suf="${esc(suf)}">${pre}${fmt.n(v,d)}${suf}</span>`}
@@ -1852,6 +1901,8 @@ function enhance(root,anim=true){
   $$('.rise',root).forEach((e,i)=>e.style.setProperty('--i',Math.min(i,14)));
   $$('.bfill',root).forEach((e,i)=>e.style.setProperty('--i',i));
   fitCharts(root);placeTabs(root);
+  /* div/tr clicáveis entram na ordem do Tab (Enter abre, ver bind) */
+  $$('[data-act]:not(button):not(a):not(input):not(select):not(textarea):not(label):not(.scrim)',root).forEach(e=>{if(!e.hasAttribute('tabindex'))e.tabIndex=0});
   try{initMaps(root)}catch(e){console.warn('mapa',e)}
   const els=$$('[data-count]',root);
   if(!anim||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -1863,7 +1914,9 @@ function enhance(root,anim=true){
 }
 function placeTabs(root=document){
   $$('.tabs',root).forEach(t=>{let ind=$('.tab-ind',t);if(!ind){ind=document.createElement('i');ind.className='tab-ind';t.appendChild(ind)}
-    const on=$('button.on',t);if(on){ind.style.width=on.offsetWidth+'px';ind.style.transform=`translateX(${on.offsetLeft}px)`}});
+    const on=$('button.on',t);if(on){ind.style.width=on.offsetWidth+'px';ind.style.transform=`translateX(${on.offsetLeft}px)`;
+      /* no celular as abas rolam de lado: a aba aberta fica sempre à vista */
+      if(t.scrollWidth>t.clientWidth&&(on.offsetLeft<t.scrollLeft||on.offsetLeft+on.offsetWidth>t.scrollLeft+t.clientWidth))t.scrollLeft=Math.max(0,on.offsetLeft-24)}});
 }
 function placeNav(){
   const nav=$('.nav');if(!nav)return;const on=$('a.on',nav);const ind=$('.nav-ind',nav);if(!ind)return;
@@ -1875,7 +1928,7 @@ function placeNav(){
 function tabsHtml(items,cur,act,extra=''){
   return`<div class="tabs" role="tablist">${items.map(([k,l,c])=>`<button role="tab" class="${k===cur?'on':''}" data-act="${act}" data-v="${k}" aria-selected="${k===cur}">${l}${c!=null?`<span class="cnt">${c}</span>`:''}</button>`).join('')}${extra}</div>`;
 }
-function segHtml(items,cur,act){return`<div class="seg">${items.map(([k,l])=>`<button class="${k===cur?'on':''}" data-act="${act}" data-v="${k}">${l}</button>`).join('')}</div>`}
+function segHtml(items,cur,act){return`<div class="seg" role="group">${items.map(([k,l])=>`<button class="${k===cur?'on':''}" data-act="${act}" data-v="${k}" aria-pressed="${k===cur}">${l}</button>`).join('')}</div>`}
 
 /* ---------- Estado persistente (preferências locais; nada de dado de cliente) ---------- */
 const LS_KEY='gbx-frota-v3';
@@ -1907,7 +1960,7 @@ const IND=[
   {k:'fm',l:'Freio motor',s:'Uso do freio motor nas reduções',g:'Indicadores de condução',get:a=>a.fm,d:1,u:'%',up:true},
   {k:'pa',l:'Piloto automático',s:'Tempo rodando com piloto automático',g:'Indicadores de condução',get:a=>a.pa,d:1,u:'%',up:true},
   {k:'exv',l:'Excesso de velocidade',s:'Tempo acima do limite de velocidade',g:'Indicadores de condução',get:a=>a.exv,d:1,u:'%',up:false},
-  {k:'score',l:'Nota Gobrax',s:'Nota ponderada pelos km rodados',g:'Indicadores de condução',get:a=>a.score,d:0,u:' pts',up:true},
+  {k:'score',l:'Nota Gobrax',s:'Nota da premiação Gobrax, de 0 a 100',g:'Indicadores de condução',get:a=>a.score,d:0,u:' pts',up:true},
   {k:'kmpl',l:'Média de consumo',s:'Quilômetros por litro',g:'Consumo e eficiência',get:a=>a.kmpl,d:2,u:' km/l',up:true},
   {k:'lph100',l:'Litros a cada 100 km',s:'Consumo relativo à distância',g:'Consumo e eficiência',get:a=>a.lph100,d:1,u:' L',up:false},
   {k:'l',l:'Diesel consumido',s:'Total de litros no período',g:'Consumo e eficiência',get:a=>a.l,d:0,u:' L',up:null},
@@ -1939,7 +1992,7 @@ function buckets(C,gran,id){
   if(gran==='dia'){for(let t=C.P.from;t<=C.P.to;t++)push(t,t,fmt.dm(dIso(t)))}
   else if(gran==='semana'){const mon=T0-((wdOf(T0)+6)%7);for(let i=7;i>=0;i--){const f=mon-7*i,e=Math.min(T0,f+6);if(e<start)continue;push(f,e,fmt.dm(dIso(Math.max(f,start))),f+6)}}
   else if(gran==='quinzena'){const d=new Date(T0*DAY);let y=d.getUTCFullYear(),m=d.getUTCMonth();const list=[];
-    for(let k=0;k<7;k++){const first=dIdx(`${y}-${String(m+1).padStart(2,'0')}-01`),mid=first+14,last=Math.round(Date.UTC(y,m+1,1)/DAY)-1;list.unshift([mid+1,Math.min(T0,last),`2ª quinz. ${MESES[m]}`,last],[first,Math.min(T0,mid),`1ª quinz. ${MESES[m]}`,mid]);m--;if(m<0){m=11;y--}}
+    for(let k=0;k<7;k++){const first=dIdx(`${y}-${String(m+1).padStart(2,'0')}-01`),mid=first+14,last=Math.round(Date.UTC(y,m+1,1)/DAY)-1;list.unshift([first,Math.min(T0,mid),`1ª quinz. ${MESES[m]}`,mid],[mid+1,Math.min(T0,last),`2ª quinz. ${MESES[m]}`,last]);m--;if(m<0){m=11;y--}}
     list.filter(x=>x[0]<=T0&&x[1]>=start).slice(-6).forEach(x=>push(x[0],x[1],x[2],x[3]))}
   else{const d=new Date(T0*DAY);let y=d.getUTCFullYear(),m=d.getUTCMonth();const list=[];
     for(let k=0;k<6;k++){const first=dIdx(`${y}-${String(m+1).padStart(2,'0')}-01`),last=Math.round(Date.UTC(y,m+1,1)/DAY)-1;list.unshift([first,Math.min(T0,last),MESES[m]+'/'+String(y).slice(2),last]);m--;if(m<0){m=11;y--}}
@@ -1958,6 +2011,8 @@ function gaugeNota(v,sub='NOTA GOBRAX',ink=false){
 
 /* ---------- Radar "Perfil de condução" ---------- */
 function radar(axes){
+  /* eixo sem média da frota não tem referência (o cinza ficaria em 50% sem valor): sai do gráfico */
+  axes=axes.filter(a=>a.fleet!=null&&isFinite(a.fleet)&&a.fleet!==0);
   const have=axes.filter(a=>a.cur!=null&&a.fleet);if(have.length<3)return`<div class="empty" style="padding:40px 10px"><b>Poucos indicadores</b>Faltam dados para montar o gráfico de teia.</div>`;
   const Sz=340,c=Sz/2,R=98,n=axes.length;
   const rr=(v,f,up)=>{if(v==null||!f)return .04;const q=up?v/f:(v>0?f/v:2);return clamp(.5+(q-1)*.8,.06,1)};
@@ -1985,7 +2040,7 @@ function scatter(pts,o){
   let xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);let xlo=Math.min(...xs),xhi=Math.max(...xs),yl=Math.max(Math.abs(Math.min(...ys)),Math.abs(Math.max(...ys)),5);
   const px=(xhi-xlo)*.1||.1;xlo-=px;xhi+=px;yl=Math.ceil(yl*1.1/5)*5;
   const X=v=>pl+(v-xlo)/(xhi-xlo)*(W-pl-pr),Y=v=>pt+(yl-v)/(2*yl)*(H-pt-pb);
-  const mx=X(o.xMid),my=Y(o.yMid);
+  const mx=clamp(X(o.xMid),pl,W-pr),my=clamp(Y(o.yMid),pt,H-pb);
   let g=`<rect x="${mx}" y="${pt}" width="${Math.max(0,W-pr-mx)}" height="${my-pt}" fill="var(--ok-s)" opacity=".55"/><rect x="${pl}" y="${my}" width="${Math.max(0,mx-pl)}" height="${H-pb-my}" fill="var(--bad-s)" opacity=".55"/>`;
   g+=`<text class="ql" x="${W-pr-8}" y="${pt+16}" text-anchor="end">${o.q[0]}</text><text class="ql" x="${pl+8}" y="${pt+16}">${o.q[1]}</text><text class="ql" x="${W-pr-8}" y="${H-pb-10}" text-anchor="end">${o.q[2]}</text><text class="ql" x="${pl+8}" y="${H-pb-10}">${o.q[3]}</text>`;
   for(let k=-yl;k<=yl;k+=yl/2){g+=`<line class="grid-l" x1="${pl}" x2="${W-pr}" y1="${Y(k)}" y2="${Y(k)}"/><text x="${pl-8}" y="${Y(k)+4}" text-anchor="end">${k>0?'+':k<0?'−':''}${fmt.n(Math.abs(k),0)}%</text>`}
@@ -2041,7 +2096,7 @@ function dailyBars(vals,labels,o={}){
   const max0=Math.max(...v)||1;const nice=r=>{const p=Math.pow(10,Math.floor(Math.log10(r)));const f=r/p;return(f<1.5?1:f<3?2:f<7?5:10)*p};
   const stp=nice(max0/4),hi=Math.ceil(max0/stp)*stp;const n=vals.length,bw=(W-pl-pr)/n;const y=x=>pt+(hi-x)/hi*(H-pt-pb);const id=uid('ht');
   let g=`<defs><pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--soft)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--n300)" stroke-width="2.4"/></pattern></defs>`;
-  for(let k=0;k<=hi+1e-9;k+=stp)g+=`<line class="grid-l" x1="${pl}" x2="${W-pr}" y1="${y(k)}" y2="${y(k)}"/><text x="${pl-8}" y="${y(k)+4}" text-anchor="end">${fmt.n(k,0)}</text>`;
+  const dk=stp<0.1?2:stp<1?1:0;for(let j=0,nt=Math.round(hi/stp);j<=nt;j++){const k=j*stp;g+=`<line class="grid-l" x1="${pl}" x2="${W-pr}" y1="${y(k)}" y2="${y(k)}"/><text x="${pl-8}" y="${y(k)+4}" text-anchor="end">${fmt.n(k,dk)}</text>`}
   const st=Math.max(1,Math.ceil(n/8));labels.forEach((l,i)=>{if(i%st===0)g+=`<text x="${pl+bw*i+bw/2}" y="${H-8}" text-anchor="middle">${esc(l)}</text>`});
   const bars=vals.map((x,i)=>x==null?'':`<rect class="dbar" style="--i:${i}" x="${(pl+bw*i+bw*.15).toFixed(1)}" y="${y(x).toFixed(1)}" width="${(bw*.7).toFixed(1)}" height="${(H-pb-y(x)).toFixed(1)}" rx="3" fill="url(#${id})" data-tt="<b>${esc(labels[i])}</b><br>${fmt.n(x,o.d||0)}${o.u||''}"/>`).join('');
   const avg=o.avg!=null&&isFinite(o.avg)?`<line x1="${pl}" x2="${W-pr}" y1="${y(o.avg)}" y2="${y(o.avg)}" stroke="var(--n500)" stroke-dasharray="5 4" stroke-width="1.5"/>`:'';
@@ -2061,7 +2116,8 @@ function monthBars(rows,o={}){ // rows:[{label,inv,econ,sub}]
   /* eixo da direita: consumo (km/l), com folga em volta da linha de base */
   let kLo=0,kHi=1;if(comK){kLo=Math.min(o.base,...kv);kHi=Math.max(o.base,...kv);const f=Math.max(.05,(kHi-kLo)*.25);kLo-=f;kHi+=f}
   const yk=v=>pt+(kHi-v)/(kHi-kLo)*(H-pt-pb);
-  let g='';for(let v=lo;v<=hi+1e-9;v+=stp)g+=`<line class="grid-l" x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}"/><text x="${pl-8}" y="${y(v)+4}" text-anchor="end">${v?'R$ '+k(v):'0'}</text>`;
+  /* passo inteiro (sem somar ponto flutuante) e sinal antes do R$, como em fmt.brl: −R$ 1,2 mil */
+  let g='';for(let j=0,nt=Math.round((hi-lo)/stp);j<=nt;j++){const v=lo+j*stp;g+=`<line class="grid-l" x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}"/><text x="${pl-8}" y="${y(v)+4}" text-anchor="end">${Math.abs(v)<1e-9?'0':(v<0?'−':'')+'R$ '+k(Math.abs(v))}</text>`}
   if(lo<0)g+=`<line x1="${pl}" x2="${W-pr}" y1="${y(0)}" y2="${y(0)}" stroke="var(--n500)" stroke-width="1.5"/>`;
   const bar=(x,v,cls,fill,i,tip)=>{if(v==null||!isFinite(v))return'';const y0=y(0),yv=y(v),top=Math.min(y0,yv),h=Math.max(1,Math.abs(y0-yv));
     return`<rect class="dbar" style="--i:${i};transform-origin:${v>=0?'bottom':'top'}" x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${muitas?1.5:4}" fill="${fill}" data-tt="${esc(tip)}"/>${muitas?'':`<text x="${(x+bw/2).toFixed(1)}" y="${(v>=0?top-6:top+h+13).toFixed(1)}" text-anchor="middle" style="font-weight:700;font-size:11px;fill:var(--text)">${k(v)}</text>`}`};
@@ -2341,7 +2397,7 @@ function vOverview(C){
   const maxAbs=Math.max(1,...gl.map(g=>Math.abs(g.money)));
   const top=[...gl.slice(0,4),...gl.slice(-4).filter(g=>g.money<0)].filter((g,i,a)=>a.findIndex(x=>x.id===g.id)===i);
   const sumG=gl.filter(g=>g.money>0).reduce((a,g)=>a+g.money,0),sumL=gl.filter(g=>g.money<0).reduce((a,g)=>a+g.money,0);
-  const bars=top.length?top.map(g=>{const w=Math.min(50,Math.abs(g.money)/maxAbs*50);return`<div class="brow" data-act="drv-open" data-id="${esc(g.id)}"><div class="bl">${esc(g.id)}</div><div class="btrack"><div class="bfill ${g.money<0?'neg':''}" style="left:${g.money>0?50:50-w}%;width:${w}%;background:${g.money>0?'var(--ok)':'var(--bad)'}"></div><div class="bmid"></div></div><div class="bv" style="color:${g.money>0?'var(--ok-t)':'var(--bad-t)'}">${g.money>0?'+':'−'}${fmt.brl(Math.abs(g.money))}</div></div>`}).join(''):`<div class="empty"><b>Sem dado</b>Sem linha de base do projeto: a economia não é estimada.</div>`;
+  const bars=top.length?top.map(g=>{const w=Math.min(50,Math.abs(g.money)/maxAbs*50);return`<div class="brow" data-act="drv-open" data-id="${esc(g.id)}"><div class="bl">${esc(g.id)}</div><div class="btrack"><div class="bfill ${g.money<0?'neg':''}" style="left:${g.money>0?50:50-w}%;width:${w}%;background:${g.money>0?'var(--ok)':'var(--bad)'}"></div><div class="bmid"></div></div><div class="bv" style="color:${g.money>0?'var(--ok-t)':'var(--bad-t)'}">${Math.round(g.money)>0?'+':''}${fmt.brl(g.money)}</div></div>`}).join(''):`<div class="empty"><b>Sem dado</b>Sem linha de base do projeto: a economia não é estimada.</div>`;
   const pts=wk.map(w=>`<div class="wkc"${w.partial?' style="opacity:.6"':''}><div class="xs muted">Sem ${w.n} · ${fmt.dm(dIso(w.from))}–${fmt.dm(dIso(w.to))}</div><b class="num" style="font-size:18px${w.partial?';color:var(--n400)':''}">${fmt.kmpl(w.a.kmpl)}</b>${w.partial?`<div class="xs" style="color:var(--n400)">parcial (${w.dias} dia${w.dias>1?'s':''})</div>`:''}</div>`).join('');
   return`${pageH('Visão geral',`${esc(C.def.name)} · ${P.label} · comparado ao ${P.cmpLabel}`,`<button class="btn ghost" data-act="print">${ico('download',16)} Exportar PDF</button>`)}
   <div class="grid g-kpi">
@@ -2352,7 +2408,7 @@ function vOverview(C){
     <div class="card dark hero rise"><span class="wm" aria-hidden="true">gobrax</span>${cardH('Evolução dia a dia',`${md.label} contra a média do período de comparação`,segHtml([['kmpl','Consumo'],['br100','Freadas'],['score','Nota'],['idle','Parado ligado']],u.ovMetric,'ov-metric'))}${chart}<div class="row" style="margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">${pts}</div></div>
   </div>
   <div class="grid g-main sec">
-    <div class="card rise">${cardH('Quem puxa e quem derruba o resultado',`Contribuição de cada veículo para o diesel economizado, ${esc(ec.b.rotulo)}, a ${fmt.brl(price,2)}/L`,`<a class="b sm" href="#/motoristas">Abrir motoristas</a>`)}<div class="bars">${bars}</div><div class="row sm" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--soft);gap:22px"><span><b style="color:var(--ok-t)">+${fmt.brl(sumG)}</b> ganhos</span><span><b style="color:var(--bad-t)">−${fmt.brl(Math.abs(sumL))}</b> perdas</span><span><b>${fmt.brl(sumG+sumL)}</b> saldo (= diesel economizado)</span></div>${concBlock(C)}</div>
+    <div class="card rise">${cardH('Quem puxa e quem derruba o resultado',`Contribuição de cada veículo para o diesel economizado, ${esc(ec.b.rotulo)}, a ${fmt.brl(price,2)}/L`,`<a class="b sm" href="#/motoristas">Abrir motoristas</a>`)}<div class="bars">${bars}</div><div class="row sm" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--soft);gap:22px"><span><b style="color:var(--ok-t)">+${fmt.brl(sumG)}</b> ganhos</span><span><b style="color:var(--bad-t)">${fmt.brl(sumL)}</b> perdas</span><span><b>${fmt.brl(sumG+sumL)}</b> saldo (= diesel economizado)</span></div>${concBlock(C)}</div>
     <div class="card rise">${cardH('Frota agora',`${cur.active} de ${cur.total} com rodagem no período`,`<a class="b sm" href="#/frota?aba=mapa">Ver mapa</a>`)}${liveNote(C)}${miniMapBlock(C,240)}<div class="row sm" style="margin-top:12px;gap:10px">${statusBadges(sc)}</div><div class="row sm" style="margin-top:8px;gap:8px;align-items:center">${eqLine(C)}${eqInfo()}</div></div>
   </div>
   ${ovExtra(C)}`;
@@ -2433,7 +2489,7 @@ function vStudy(C){
   return`${pageH('Estudo do projeto',`${esc(C.def.name)} · ${fmt.dm(dIso(st.ps))} a ${fmt.dm(TODAY)} · ${st.len} dias · diesel a ${fmt.brl(C.price,2)}/L`,`<button class="btn ghost" data-act="print">${ico('download',16)} Exportar PDF</button>`)}
   <div class="grid g-main">
     <div class="card dark rise stack" style="padding:28px;position:relative;overflow:hidden"><div class="swoosh" style="border-color:rgba(254,219,0,.12)"></div><div class="row"><span class="badge ${st.pays?'ok':'bad'}">${st.pays?'O PROJETO SE PAGA':'AINDA NÃO SE PAGA'}</span></div><div><div style="color:#e1e1dd;font-size:16px">O projeto se paga?</div><div style="font-size:34px;font-weight:900;letter-spacing:-.01em;line-height:1.15">${verdict}</div></div>
-      <div class="row" style="gap:32px"><div><div class="muted">Investido no período</div><b class="num" style="font-size:26px">${count(st.inv,0,'R$ ')}</b></div><div><div class="muted">${st.econ>=0?'Diesel economizado':'Diesel gasto a mais'}</div><b class="num" style="font-size:26px;color:${st.econ>=0?'#7be0ac':'#ff9d92'}">${fmt.brl(st.econ)}</b></div><div><div class="muted">Ritmo atual por mês</div><b class="num" style="font-size:26px;color:${st.pace>=0?'#7be0ac':'#ff9d92'}">${fmt.brl(st.pace)}</b></div><div><div class="muted">Retorno sobre o investimento</div><b class="num" style="font-size:26px">${st.roi!=null?fmt.n(st.roi,1)+'×':'—'}</b></div></div>
+      <div class="row" style="gap:32px"><div><div class="muted">Investido desde o início</div><b class="num" style="font-size:26px">${count(st.inv,0,'R$ ')}</b></div><div><div class="muted">${st.econ>=0?'Diesel economizado':'Diesel gasto a mais'}</div><b class="num" style="font-size:26px;color:${st.econ>=0?'#7be0ac':'#ff9d92'}">${fmt.brl(st.econ)}</b></div><div><div class="muted">Ritmo atual por mês</div><b class="num" style="font-size:26px;color:${st.pace>=0?'#7be0ac':'#ff9d92'}">${fmt.brl(st.pace)}</b></div><div><div class="muted">Retorno sobre o investimento</div><b class="num" style="font-size:26px">${st.roi!=null?fmt.n(st.roi,1)+'×':'—'}</b></div></div>
       <div class="muted sm">Linha de base: ${st.rotIni} (${per(st.pIni)}), ${fmt.n(st.base,2)} km/l. Agora: ${st.rotAgora} (${per(st.pAgora)}), ${fmt.n(st.second.kmpl,2)} km/l ${dl(chg,true)}. Mesma regra do painel clássico.</div></div>
     ${contratoForm(C,ct,st.mens)}
   </div>
@@ -2582,7 +2638,7 @@ function vFleet(C){
     const ns=new Map(C.cur.noSignal.map(x=>[x.id,x.days]));
     body=`<div class="grid g4 sec">${[['Evoluíram',cnt.up,'ok'],['Estáveis',cnt.flat,'n'],['Regrediram',cnt.down,'bad'],['Sem base de comparação',cnt.base,'n']].map(([l,n,c])=>`<div class="card lift rise" style="padding:16px 20px"><div class="tag-sm">${l}</div><div class="num" style="font-size:34px;font-weight:800">${count(n,0)}</div><span class="badge ${c}">${l==='Sem base de comparação'?'inclui quem não rodou no período':'vs. '+C.P.cmpLabel.split(' (')[0]}</span></div>`).join('')}</div>
     ${pendBlock(C)}
-    <div class="card rise sec">${cardH('Veículos',`${rows.length} no filtro atual`,filialChips(C)+segHtml([['veh','Melhor consumo'],['down','Maior queda'],['km','Mais km']],u.fleetRank,'fleet-rank'))}<div class="scroll-x"><table class="tbl"><thead><tr><th>Veículo</th><th>Condutor</th><th class="r">Km</th><th class="r">Km/l</th><th class="r">Variação</th><th class="r">Nota</th><th>Situação</th></tr></thead><tbody>${rows.map(({v,c,st})=>`<tr class="click" data-act="veh-open" data-id="${esc(v.id)}"><td><b>${esc(v.id)}</b></td><td>${esc(v.driver)}</td><td class="r num">${c?fmt.n(c.km,0):'—'}</td><td class="r num b">${c?fmt.kmpl(c.kmpl):'—'}</td><td class="r">${dl(st.ch,true)}</td><td class="r num">${c?fmt.n(c.score,0):'—'}</td><td>${ns.has(v.id)?`<span class="badge bad">${sigText({days:ns.get(v.id)})}</span>`:`<span class="badge ${st.cls}">${st.label}</span>`}</td></tr>`).join('')}</tbody></table></div></div>`;
+    <div class="card rise sec">${cardH('Veículos',`${rows.length} no filtro atual`,filialChips(C)+segHtml([['veh','Melhor consumo'],['down','Maior queda'],['km','Mais km']],u.fleetRank,'fleet-rank'))}<div class="scroll-x"><table class="tbl"><thead><tr><th>Veículo</th><th>Condutor</th><th class="r">Km</th><th class="r">Km/l</th><th class="r">Variação</th><th class="r">Nota</th><th>Situação</th></tr></thead><tbody>${rows.map(({v,c,st})=>`<tr class="click" data-act="veh-open" data-id="${esc(v.id)}"><td><b>${esc(v.id)}</b></td><td>${esc(v.driver)}</td><td class="r num">${c?fmt.n(c.km,0):'—'}</td><td class="r num b">${c?fmt.kmpl(c.kmpl):'—'}</td><td class="r">${dl(st.ch,true)}</td><td class="r num">${c?fmt.n(c.score,0):'—'}</td><td>${ns.has(v.id)?`<span class="badge bad">${sigText({days:ns.get(v.id)})}</span>`:!c?'<span class="badge n">SEM RODAGEM NO PERÍODO</span>':`<span class="badge ${st.cls}">${st.label}</span>`}</td></tr>`).join('')}</tbody></table></div></div>`;
   }else if(u.fleetTab==='indicadores'){
     const rows=vs.map(v=>({v,c:C.cur.byVeh[v.id]})).filter(r=>r.c).sort((a,b)=>(b.c.kmpl||0)-(a.c.kmpl||0));
     const avg=C.cur;const pct=v=>v==null?'—':fmt.n(v,1)+'%';
@@ -2632,7 +2688,7 @@ function drvList(C){
   const so={money:(a,b)=>(a.g?a.g.money:0)-(b.g?b.g.money:0),kmpl:(a,b)=>(b.c.kmpl||0)-(a.c.kmpl||0),score:(a,b)=>(b.c.score??-1)-(a.c.score??-1),name:(a,b)=>a.v.driver.localeCompare(b.v.driver)}[u.drvSort];rows.sort(so);
   if(!u.drvSel||!C.fleet.byId[u.drvSel])u.drvSel=rows[0]?rows[0].v.id:null;
   const chip=(k,l)=>`<button class="chip ${u.drvFilter===k?'on':''}" data-act="drv-filter" data-v="${k}">${l} · ${counts[k]}</button>`;
-  const list=rows.length?rows.map(r=>`<div class="li ${r.v.id===u.drvSel?'on':''}" data-act="drv-sel" data-id="${esc(r.v.id)}"><div class="ava">${initials(r.v.driver)}</div><div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.v.driver)}</b><span class="xs muted">${esc(vSub(r.v))} · ${fmt.kmpl(r.c.kmpl)} km/l</span></div><div style="text-align:right"><span class="badge ${r.st.cls}">${r.st.label}</span>${r.g?`<div class="xs num b" style="color:${r.g.money>=0?'var(--ok-t)':'var(--bad-t)'}">${r.g.money>=0?'+':'−'}${fmt.brl(Math.abs(r.g.money))}</div>`:''}</div></div>`).join(''):`<div class="empty"><b>Nenhum condutor</b>Ajuste o filtro ou a busca.</div>`;
+  const list=rows.length?rows.map(r=>`<div class="li ${r.v.id===u.drvSel?'on':''}" data-act="drv-sel" data-id="${esc(r.v.id)}"><div class="ava">${initials(r.v.driver)}</div><div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.v.driver)}</b><span class="xs muted">${esc(vSub(r.v))} · ${fmt.kmpl(r.c.kmpl)} km/l</span></div><div style="text-align:right"><span class="badge ${r.st.cls}">${r.st.label}</span>${r.g?`<div class="xs num b" style="color:${r.g.money>=0?'var(--ok-t)':'var(--bad-t)'}">${Math.round(r.g.money)>0?'+':''}${fmt.brl(r.g.money)}</div>`:''}</div></div>`).join(''):`<div class="empty"><b>Nenhum condutor</b>Ajuste o filtro ou a busca.</div>`;
   const left=`<div class="card listc rise" style="padding:18px"><div class="stack" style="gap:10px;margin-bottom:12px"><div class="chips">${chip('all','Todos')}${chip('up','Evoluíram')}${chip('down','Regrediram')}${chip('base','Sem base')}</div><div class="row" style="flex-wrap:nowrap"><input class="inp" data-chg="drv-q" placeholder="Buscar por nome ou placa" value="${esc(u.drvQ)}" style="flex:1" aria-label="Buscar condutor"><select class="inp" data-chg="drv-sort" style="width:auto" aria-label="Ordenar"><option value="money" ${u.drvSort==='money'?'selected':''}>Maior perda</option><option value="kmpl" ${u.drvSort==='kmpl'?'selected':''}>Melhor consumo</option><option value="score" ${u.drvSort==='score'?'selected':''}>Melhor nota</option><option value="name" ${u.drvSort==='name'?'selected':''}>Nome</option></select></div></div><div class="scrolly stack" style="gap:2px">${list}</div></div>`;
   return`<div class="md sec">${left}<div id="drv-detail">${u.drvSel?drvDetail(C,u.drvSel):'<div class="card empty"><b>Selecione um condutor</b></div>'}</div></div>`;
 }
@@ -2794,7 +2850,7 @@ function drvPrize(C){
   const u=S.u;const R=ST.rules;const months=premMonths(C.cid,ST);if(!u.premMonth||!months.includes(u.premMonth))u.premMonth=months.includes(TODAY.slice(0,7))?TODAY.slice(0,7):months[months.length-1]||TODAY.slice(0,7);
   const rows=premiacao(C.cid,ST,u.premMonth);const tot=rows.reduce((a,r)=>a+r.bonus,0);const elig=rows.filter(r=>r.bonus>0).length;const official=rows.some(r=>r.official);
   const dist={g:0,y:0,r:0};rows.forEach(r=>{const k=scoreBand(r.score).k;if(k in dist)dist[k]++});
-  return`<div class="grid g-main sec"><div class="card rise">${cardH('Nota e premiação',`Mês de ${MESES[+u.premMonth.slice(5)-1]} de ${u.premMonth.slice(0,4)}${official?' · resultado oficial da premiação Gobrax':''}`,segHtml(months.slice(-8).map(m=>[m,MESES[+m.slice(5)-1]+'/'+m.slice(2,4)]),u.premMonth,'prem-month'))}${rows.length?`<div class="scroll-x"><table class="tbl"><thead><tr><th>#</th><th>Condutor</th><th class="r">Nota</th><th>Faixa</th><th class="r">Mês anterior</th><th class="r">Km</th><th class="r">Bônus</th></tr></thead><tbody>${rows.map((r,i)=>{const b=scoreBand(r.score);return`<tr class="click" data-act="drv-open" data-id="${esc(r.id)}"><td class="muted">${i+1}</td><td><b>${esc(r.name)}</b> <span class="xs muted">${r.id!==r.name?esc(r.id):''}</span></td><td class="r num b">${r.score}</td><td><span class="badge ${b.cls}">${b.label}</span></td><td class="r">${r.prev!=null?dl(r.score-r.prev,true,0,' pts'):'—'}</td><td class="r num">${fmt.n(r.km,0)}</td><td class="r num b" style="color:${r.bonus>0?'var(--ok-t)':'var(--muted)'}">${r.bonus>0?fmt.brl(r.bonus,2):'—'}</td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty"><b>Sem nota neste mês</b>A API não trouxe nota para os motoristas deste cliente.</div>'}</div>
+  return`<div class="grid g-main sec"><div class="card rise">${cardH('Nota e premiação',`Mês de ${MESES[+u.premMonth.slice(5)-1]} de ${u.premMonth.slice(0,4)}${official?' · resultado oficial da premiação Gobrax':''}`,segHtml(months.slice(-8).map(m=>[m,MESES[+m.slice(5)-1]+'/'+m.slice(2,4)]),u.premMonth,'prem-month'))}${rows.length?`<div class="scroll-x"><table class="tbl"><thead><tr><th>#</th><th>Condutor</th><th class="r">Nota</th><th>Faixa</th><th class="r">Mês anterior</th><th class="r">Km</th><th class="r">Bônus</th></tr></thead><tbody>${rows.map((r,i)=>{const b=scoreBand(r.score);return`<tr class="click" data-act="drv-open" data-id="${esc(r.id)}"><td class="muted">${i+1}</td><td><b>${esc(r.name)}</b> <span class="xs muted">${r.id!==r.name?esc(r.id):''}</span></td><td class="r num b">${r.score}</td><td><span class="badge ${b.cls}">${b.label}</span></td><td class="r">${r.prev!=null?dl(r.score-r.prev,true,0,' pts'):'<span class="xs muted">sem nota</span>'}</td><td class="r num">${fmt.n(r.km,0)}</td><td class="r num b" style="color:${r.bonus>0?'var(--ok-t)':'var(--muted)'}">${r.bonus>0?fmt.brl(r.bonus,2):'<span class="xs" style="font-weight:500">sem bônus</span>'}</td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty"><b>Sem nota neste mês</b>A API não trouxe nota para os motoristas deste cliente.</div>'}</div>
   <div class="stack"><div class="card brand rise"><div class="swoosh"></div>${cardH('Total de bônus',`${elig} condutores receberam`)}<div class="num" style="font-size:36px;font-weight:800">${count(tot,0,'R$ ')}</div><div class="row" style="margin-top:12px"><span class="badge ok">${dist.g} bom</span><span class="badge warn">${dist.y} atenção</span><span class="badge bad">${dist.r} crítico</span></div></div>
   <div class="card rise stack">${cardH('Regra de premiação',official?'Valores calculados pela Gobrax (v2/driversOverview)':'Estimativa: valores da política do cliente')}${official?'<div class="sm muted">Nota, km e prêmio de cada motorista vêm prontos da API Gobrax. A tela só organiza e compara com o mês anterior.</div>':`<div class="kv"><span>Nota mínima para receber</span><b class="num">${R.bonusMin}</b></div><div class="kv"><span>Bônus por km rodado</span><b class="num">${fmt.brl(R.bonusRate,2)}</b></div>`}</div></div></div>`;
 }
@@ -2923,7 +2979,7 @@ function drvWeekly2(C){
 function drvDash(C,id){
   const u=S.u;const c=C.cur.byVeh[id],p=C.prev.byVeh[id];const gl=C.gl.find(x=>x.id===id),gp=gainsVsPrev(C.cur,C.prev,C.price).find(x=>x.id===id);
   const kp=(t,val,cur,prev,up,d)=>`<div class="kpl"><div class="tag">${t}</div><div class="num kv">${val}</div><div class="xs">${prev!=null&&prev?dl(pc(cur,prev),up,d>1?1:d)+` <span class="muted">vs. ${fmt.dm(dIso(C.P.cf))} a ${fmt.dm(dIso(C.P.ct))}</span>`:'<span class="muted">sem comparação</span>'}</div></div>`;
-  const strip=`<div class="card rise kpstrip sec"><div class="gblock"><span class="wm" aria-hidden="true">go</span>${gaugeNota(c.score,'NOTA GOBRAX',true)}</div>${kp('Km rodados',fmt.n(c.km,0)+' km',c.km,p&&p.km,true,0)}${kp('Média de consumo',fmt.kmpl(c.kmpl)+' km/l',c.kmpl,p&&p.kmpl,true,2)}${kp('Diesel consumido',fmt.n(c.l,0)+' L',c.l,p&&p.l,null,0)}${kp('Dias trabalhados',c.n+' dias',c.n,p&&p.n,true,0)}${kp('Km por dia',fmt.n(c.kmDay,0)+' km',c.kmDay,p&&p.kmDay,true,0)}</div>`;
+  const strip=`<div class="card rise kpstrip sec"><div class="gblock"><span class="wm" aria-hidden="true">go</span>${gaugeNota(c.score,'NOTA GOBRAX',true)}</div>${kp('Km rodados',fmt.n(c.km,0)+' km',c.km,p&&p.km,true,0)}${kp('Média de consumo',fmt.kmpl(c.kmpl)+' km/l',c.kmpl,p&&p.kmpl,true,2)}${kp('Diesel consumido',fmt.n(c.l,0)+' L',c.l,p&&p.l,null,0)}${kp('Dias trabalhados',c.n+(c.n===1?' dia':' dias'),c.n,p&&p.n,true,0)}${kp('Km por dia',fmt.n(c.kmDay,0)+' km',c.kmDay,p&&p.kmDay,true,0)}</div>`;
   /* leitura automática */
   const reads=[];
   if(gl)reads.push({ok:gl.money>=0,t:gl.money>=0?`Economizou <b>${fmt.brl(gl.money)}</b> em diesel (${fmt.n(gl.liters,0)} L) ${esc(C.ec.b.rotulo)}.`:`Gastou <b>${fmt.brl(Math.abs(gl.money))} a mais</b> em diesel (${fmt.n(Math.abs(gl.liters),0)} L) ${esc(C.ec.b.rotulo)}.`});
@@ -2932,7 +2988,7 @@ function drvDash(C,id){
   let best=null,worst=null;sc.forEach(x=>{const q=x.i.up?x.v/x.f:x.f/(x.v||1e-9);if(!best||q>best.q)best={...x,q};if(!worst||q<worst.q)worst={...x,q}});
   if(best&&best.q>1.03)reads.push({ok:true,t:`Ponto forte: <b>${esc(best.i.l)}</b> em ${fInd(best.i,best.v)}, melhor que ${fInd(best.i,best.f)} da frota.`});
   if(worst&&worst.q<.97)reads.push({ok:false,t:`Ponto de atenção: <b>${esc(worst.i.l)}</b> em ${fInd(worst.i,worst.v)}, pior que ${fInd(worst.i,worst.f)} da frota.`});
-  const lido=`<div class="card rise sec"><div class="row" style="margin-bottom:10px"><i class="legend-dot" style="background:var(--laranja)"></i><b style="font-size:16px">Leitura automática do comportamento</b><span class="tag">${c.n} registros no período</span></div><div class="grid g2" style="gap:10px">${reads.map(r=>`<div class="read ${r.ok?'ok':'bad'}"><span class="ri">${ico(r.ok?'check':'alert',14)}</span><span>${r.t}</span></div>`).join('')||'<div class="muted">Sem leitura disponível.</div>'}</div></div>`;
+  const lido=`<div class="card rise sec"><div class="row" style="margin-bottom:10px"><i class="legend-dot" style="background:var(--laranja)"></i><b style="font-size:16px">Leitura automática do comportamento</b><span class="tag">${c.n} registro${c.n===1?'':'s'} no período</span></div><div class="grid g2" style="gap:10px">${reads.map(r=>`<div class="read ${r.ok?'ok':'bad'}"><span class="ri">${ico(r.ok?'check':'alert',14)}</span><span>${r.t}</span></div>`).join('')||'<div class="muted">Sem leitura disponível.</div>'}</div></div>`;
   /* radar + antes/agora/frota */
   const bars=['br100','kmpl','green','idle','score'].map(k=>{const i=INDK[k];const a=i.get(c),b=p?i.get(p):null,f=i.get(C.cur);if(a==null)return'';const mx=Math.max(a||0,b||0,f||0)*1.15||1;const good=f==null?true:i.up?a>=f:a<=f;
     return`<div class="abf"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>${esc(i.l)}</b><span class="xs"><b class="num">${fInd(i,a)}</b> <span class="muted">antes ${fInd(i,b)} · frota ${fInd(i,f)}</span></span></div><div class="cmt hatch"><div class="bfill" style="left:0;width:${(a||0)/mx*100}%;background:${good?'var(--ok)':'var(--bad)'}"></div>${b!=null?`<i class="before" style="left:${b/mx*100}%"></i>`:''}${f!=null?`<i class="avgl" style="left:${f/mx*100}%"></i>`:''}</div><div class="xs">${b?dl(pc(a,b),i.up===true,1)+' <span class="muted">vs. comparação</span>':''}</div></div>`}).join('');
@@ -2998,8 +3054,8 @@ function ovExtra(C){
   const rs=indRes(INDK.score,C.cur,C.prev);const sb=scoreBand(C.cur.score);
   const hl=C.hl,R=ST.rules;
   const sinais=(hl.signals||[]).map(s=>`<li><b>${esc(s.label)}</b>: ${s.risk!=null?`peso ${fmt.n(s.share,0)}% · risco ${fmt.n(s.risk,0)}`:'sem dado, fora da conta'}</li>`).join('');
-  const ajuda=`<div style="position:absolute;top:14px;right:14px;z-index:3;text-align:left">${infoDot('Como funciona a saúde da frota',`<p style="margin:6px 0">É um índice de risco de 0 a 100: quanto <b>menor</b>, mais saudável. Cada sinal abaixo vira um risco de 0 a 100, comparando o período atual com o anterior, e o índice é a média ponderada desses riscos.</p><ul style="margin:4px 0 6px 16px;padding:0">${sinais}</ul><p style="margin:6px 0">Pesos padrão: uso da frota ${R.wUso}, engajamento ${R.wEng}, Nota Gobrax ${R.wNota}, consumo ${R.wCons}, motoristas críticos ${R.wCrit}. Sinal sem dado sai e os pesos se redistribuem.</p><p style="margin:6px 0 0">Faixas: risco baixo abaixo de ${R.bandMedio}, médio de ${R.bandMedio} a ${R.bandAlto-1}, alto a partir de ${R.bandAlto}.</p>`,{dark:true})}</div>`;
-  return`<div class="grid g3 sec"><div class="card yel rise" style="text-align:center;position:relative;overflow:hidden"><span class="wm" aria-hidden="true">gobrax</span>${ajuda}${cardH('Saúde da frota',`${C.P.label} contra ${esc(C.P.cmpLabel)}`)}<div style="display:flex;justify-content:center">${gauge(hl.idx,hl.band)}</div><div class="row" style="justify-content:center;margin-top:8px">${bandBadge(hl.band)}</div><div class="sm" style="margin-top:8px">${hl.top?`Pesa mais: ${esc(hl.top.label)}.`:''}</div><a class="b sm" href="#/retencao" style="display:inline-block;margin-top:8px">Abrir saúde do cliente</a></div>
+  const ajuda=`<div style="position:absolute;top:14px;right:14px;z-index:3;text-align:left">${infoDot('Como funciona a saúde do cliente',`<p style="margin:6px 0">É um índice de risco de 0 a 100: quanto <b>menor</b>, mais saudável. Cada sinal abaixo vira um risco de 0 a 100, comparando o período atual com o anterior, e o índice é a média ponderada desses riscos.</p><ul style="margin:4px 0 6px 16px;padding:0">${sinais}</ul><p style="margin:6px 0">Pesos padrão: uso da frota ${R.wUso}, engajamento ${R.wEng}, Nota Gobrax ${R.wNota}, consumo ${R.wCons}, motoristas críticos ${R.wCrit}. Sinal sem dado sai e os pesos se redistribuem.</p><p style="margin:6px 0 0">Faixas: risco baixo abaixo de ${R.bandMedio}, médio de ${R.bandMedio} a ${R.bandAlto-1}, alto a partir de ${R.bandAlto}.</p>`,{dark:true})}</div>`;
+  return`<div class="grid g3 sec"><div class="card yel rise" style="text-align:center;position:relative;overflow:hidden"><span class="wm" aria-hidden="true">gobrax</span>${ajuda}${cardH('Saúde do cliente',`${C.P.label} contra ${esc(C.P.cmpLabel)}`)}<div style="display:flex;justify-content:center">${gauge(hl.idx,hl.band)}</div><div class="row" style="justify-content:center;margin-top:8px">${bandBadge(hl.band)}</div><div class="sm" style="margin-top:8px">${hl.top?`Pesa mais: ${esc(hl.top.label)}.`:''}</div><a class="b sm" href="#/retencao" style="display:inline-block;margin-top:8px">Abrir saúde do cliente</a></div>
   <div class="card rise">${cardH('Perfil de condução','Agora contra o período anterior')}${radar(radarAxes(C.cur,C.prev,C.cur))}</div>
   <div class="card rise">${cardH('Calendário de desempenho',cal.sub)}${cal.html}</div></div>${idleBlock(C)}${trendBlock(C)}${evoBlock(C,null)}`;
 }
@@ -3057,6 +3113,8 @@ function frotaHist(C,hist){
   const msgs=Object.values(by).sort((a,b)=>a.t-b.t).map(d=>({...d,score:mon[dIso(d.t).slice(0,7)]??null}));
   return{id:'__frota',name:'Frota toda',msgs,first:msgs[0],last:msgs[msgs.length-1],mon,total,ok,tot};
 }
+/* nota com 1 casa; sem nota (mês sem premiação da API) fica escrito, não vira traço */
+const notaOu=(v,xs)=>v!=null&&isFinite(v)?fmt.n(v,1):xs?'<span class="xs muted" style="font-weight:500">sem nota</span>':'<small>sem nota</small>';
 function msgEvolution(C,hist){
   const u=S.u;
   /* a nota da frota muda de mês em mês (premiação): para a frota, abre em "Por mês" */
@@ -3072,9 +3130,9 @@ function msgEvolution(C,hist){
   const kpi=(c,t,v,s)=>`<div class="card kpi lift rise" style="border-top:3px solid ${c}"><div><div class="xs muted">${t}</div><div class="v">${v}</div><div class="xs muted" style="margin-top:4px">${s}</div></div></div>`;
   const kp=`<div class="grid g4">
     ${kpi('var(--info)',fr?'Mensagens enviadas':'Mensagens recebidas',count(fr?F.total:h.msgs.length,0),fr?`para ${hist.length} motoristas, de ${fmt.dmy(dIso(h.first.t))} a ${fmt.dmy(dIso(h.last.t))}`:`de ${fmt.dmy(dIso(h.first.t))} a ${fmt.dmy(dIso(h.last.t))}`)}
-    ${kpi('var(--n400)',fr?'Nota da frota no 1º envio':'Nota no 1º envio',fmt.n(h.first.score,1),fr?'Performance média do mês do 1º envio':'nota do mês naquele dia')}
-    ${kpi('var(--amarelo)',fr?'Nota da frota no último envio':'Nota no último envio',fmt.n(h.last.score,1),`${dl(d,true,0,' pts')} vs 1º envio`)}
-    ${kpi('var(--ok)','Melhorou no ponto apontado',totImp?`${okn} <small>de ${totImp}</small>`:'—',fr?'avisos em que o ponto apontado melhorou nos 7 dias seguintes':'nos 7 dias depois de cada aviso')}</div>`;
+    ${kpi('var(--n400)',fr?'Nota da frota no 1º envio':'Nota no 1º envio',notaOu(h.first.score),fr?'Performance média do mês do 1º envio':'nota do mês naquele dia')}
+    ${kpi('var(--amarelo)',fr?'Nota da frota no último envio':'Nota no último envio',notaOu(h.last.score),d!=null?`${dl(d,true,0,' pts')} vs 1º envio`:'sem as duas notas para comparar')}
+    ${kpi('var(--ok)','Melhorou no ponto apontado',totImp?`${okn} <small>de ${totImp}</small>`:'<small>sem dado</small>',fr?'avisos em que o ponto apontado melhorou nos 7 dias seguintes':'nos 7 dias depois de cada aviso')}</div>`;
   let chart,head,sub;
   if(gran==='dia'){
     const ls=h.msgs.map(m=>fmt.dm(dIso(m.t)));
@@ -3089,11 +3147,13 @@ function msgEvolution(C,hist){
       tip:i=>`<b>${lab[i]}</b><br>Nota do mês: ${fmt.n(h.mon[ms[i]],1)}${ms[i]===fm?'<br>1º envio neste mês':''}${ms[i]===cur?'<br>mês em andamento':''}`,aria:'Evolução da nota por mês'});
     const bi=Math.max(0,ms.indexOf(fm)-1);const bv=h.mon[ms[bi]],nv2=h.mon[cur]??h.last.score,dd=bv!=null&&nv2!=null?nv2-bv:null;
     sub=fr?'Performance média da frota em cada mês (média simples das notas dos motoristas na premiação). A linha tracejada marca o mês da 1ª mensagem.':'Nota do mês. Antes = mês anterior ao 1º envio (quando existe); agora = mês atual. A linha tracejada marca o mês da 1ª mensagem.';
-    head=ms.length?`${lab[bi]} ${fmt.n(bv,1)} → <b class="big">${fmt.n(nv2,1)}</b> ${dl(dd,true,1,' pts')} <span class="muted">neste mês (parcial)</span>`:'';
+    /* "neste mês" só quando a nota é do mês atual; sem ela, a nota é a do último envio */
+    const quando=h.mon[cur]!=null?'neste mês (parcial)':h.last.score!=null?'no último envio ('+fmt.dmy(dIso(h.last.t))+')':'';
+    head=ms.length?`${lab[bi]} ${notaOu(bv)} → <b class="big">${notaOu(nv2)}</b> ${dd!=null?dl(dd,true,1,' pts'):''} <span class="muted">${quando}</span>`:'';
   }
   const opts=`<option value="__frota" ${fr?'selected':''}>Frota toda (${hist.length} motoristas)</option>`+hist.map(x=>`<option value="${esc(x.id)}" ${!fr&&x.id===h.id?'selected':''}>${esc(x.name)}</option>`).join('');
   const rows=hist.map(x=>{const dd=x.last.score!=null&&x.first.score!=null?x.last.score-x.first.score:null;const hue=hs(x.id)%360;
-    return`<tr class="click msgrow ${!fr&&x.id===h.id?'sel':''}" data-act="msg-drv" data-id="${esc(x.id)}"><td><div class="row" style="flex-wrap:nowrap;gap:10px"><span class="ava" style="flex-basis:26px;width:26px;height:26px;font-size:10px;background:hsl(${hue} 70% 88%);color:#2b2b2b">${esc(initials(x.name))}</span><b class="nw">${esc(x.name)}</b></div></td><td class="r num">${x.msgs.length}</td><td class="r num">${fmt.n(x.first.score,1)}</td><td class="r num b">${fmt.n(x.last.score,1)}</td><td class="r">${dl(dd,true,1,' pts')}</td></tr>`}).join('');
+    return`<tr class="click msgrow ${!fr&&x.id===h.id?'sel':''}" data-act="msg-drv" data-id="${esc(x.id)}"><td><div class="row" style="flex-wrap:nowrap;gap:10px"><span class="ava" style="flex-basis:26px;width:26px;height:26px;font-size:10px;background:hsl(${hue} 70% 88%);color:#2b2b2b">${esc(initials(x.name))}</span><b class="nw">${esc(x.name)}</b></div></td><td class="r num">${x.msgs.length}</td><td class="r num">${notaOu(x.first.score,true)}</td><td class="r num b">${notaOu(x.last.score,true)}</td><td class="r">${dd!=null?dl(dd,true,1,' pts'):'<span class="xs muted">sem comparação</span>'}</td></tr>`}).join('');
   return kp+`<div class="grid sec" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr))">
     <div class="card rise">${cardH(fr?'Evolução da nota da frota':'Evolução da nota de '+esc(h.name),'',`<select class="inp" data-chg="msg-drv" style="width:auto;max-width:260px" aria-label="Condutor">${opts}</select>${segHtml([['dia','Por dia'],['mes','Por mês']],gran,'msg-gran')}`)}<div class="xs muted" style="margin:-4px 0 10px">${sub}</div><div class="msghead">${head}</div>${chart}</div>
     <div class="card rise">${cardH('Condutores com mensagem','Nota do mês no 1º e no último envio. Clique em um condutor para ver a evolução dele.',fr?'':'<button class="btn ghost sm" data-act="msg-drv" data-id="__frota">Ver a frota toda</button>')}<div class="msgscroll"><table class="tbl msgtbl"><thead><tr><th>Condutor</th><th class="r">Mensagens</th><th class="r">Nota no 1º envio</th><th class="r">Nota no último</th><th class="r">Evolução</th></tr></thead><tbody>${rows}</tbody></table></div></div></div>`;
@@ -3112,7 +3172,7 @@ function contatoBlock(C,id){
   if(!d)return`<div class="card rise sec">${cardH('Antes e depois do primeiro contato','Média de 14 dias antes e depois da primeira mensagem')}<div class="empty"><b>Sem contato registrado</b>Nenhuma mensagem marcada como enviada para este condutor.</div></div>`;
   const t0=d.first.t,fim=Math.min(T0,t0+14);const a=aggFor(C,t0-14,t0-1,id),b=aggFor(C,t0+1,fim,id);const sd='<span class="muted">sem dado</span>';
   const row=k=>{const i=INDK[k];const x=a.n?i.get(a):null,y=b.n?i.get(b):null;const r=x!=null&&y!=null&&x?indRes(i,b,a):null;
-    return`<tr><td>${esc(i.l)}</td><td class="r num">${x!=null?fInd(i,x):sd}</td><td class="r num">${y!=null?fInd(i,y):sd}</td><td class="r">${r&&r.ch!=null?`<span class="dl ${r.cls==='ok'?'good':r.cls==='bad'?'bad':'n'}">${r.ch>0?'▲':'▼'} ${fmt.n(Math.abs(r.ch),1)}%</span>`:''}</td></tr>`};
+    return`<tr><td>${esc(i.l)}</td><td class="r num">${x!=null?fInd(i,x):sd}</td><td class="r num">${y!=null?fInd(i,y):sd}</td><td class="r">${r&&r.ch!=null?`<span class="dl ${r.cls==='ok'?'good':r.cls==='bad'?'bad':'n'}">${r.ch>0.05?'▲':r.ch<-0.05?'▼':''} ${fmt.n(Math.abs(r.ch),1)}%</span>`:''}</td></tr>`};
   const mes=dIso(t0).slice(0,7),prox=(()=>{const [y,m]=mes.split('-').map(Number);return new Date(Date.UTC(y,m,1)).toISOString().slice(0,7)})();
   const pr=(C.fleet.prem||[]).filter(p=>nkey(p.motorista)===nkey(d.name));const n1=(pr.find(p=>p.mes===mes)||{}).nota,n2=(pr.find(p=>p.mes===prox)||{}).nota;
   const nota=`<tr><td>Nota Gobrax (premiação)</td><td class="r num">${n1!=null?MESES[+mes.slice(5)-1]+': '+fmt.n(n1,0):sd}</td><td class="r num">${n2!=null?MESES[+prox.slice(5)-1]+': '+fmt.n(n2,0):sd}</td><td class="r">${n1!=null&&n2!=null?`<span class="dl ${n2>=n1?'good':'bad'}">${n2-n1>0?'+':''}${fmt.n(n2-n1,0)}</span>`:''}</td></tr>`;
@@ -3215,7 +3275,7 @@ function setRules(C){
   const R=ST.rules;const kv=(l,v)=>`<div class="kv"><span>${l}</span><b class="num">${v}</b></div>`;
   return`<div class="grid g3 sec"><div class="card rise stack">${cardH('Índice de saúde do cliente','Pesos de cada sinal e faixas de risco')}${kv('Uso da frota',R.wUso)}${kv('Engajamento',R.wEng)}${kv('Nota Gobrax',R.wNota)}${kv('Resultado de consumo',R.wCons)}${kv('Motoristas críticos',R.wCrit)}${kv('Cobertura do investimento',R.wRoi)}${kv('Faixa média a partir de',R.bandMedio)}${kv('Faixa alta a partir de',R.bandAlto)}<div class="xs muted">Sinal sem dado sai do cálculo e os pesos se redistribuem. Projeto que não se paga fica no mínimo em risco médio.</div></div>
   <div class="card rise stack">${cardH('Qualidade do dado','Registros fora destes limites ficam fora das médias')}${kv('Consumo mínimo plausível',fmt.n(R.minKmpl,1)+' km/l')}${kv('Consumo máximo plausível',fmt.n(R.maxKmpl,1)+' km/l')}${kv('Máximo de km por dia',fmt.n(R.maxKmDay,0)+' km')}${kv('Comparação mínima',R.minCmpPct+'% dos dias')}<div class="xs muted">Dia sem litros ou sem km fica de fora do consumo. Indicador que a API não trouxe (nota, faixa verde, motor ocioso) fica fora da média daquele indicador, não vira zero.</div></div>
-  <div class="card brand rise stack"><div class="swoosh"></div>${cardH('Premissas','Usadas no estudo, nos ganhos e nas oportunidades')}${kv('Preço do diesel',fmt.brl(R.diesel,2)+'/L')}${kv('Valor por unidade',fmt.brl(R.defUnit,2)+'/mês')}${kv('Nota mínima para bônus (estimativa)',R.bonusMin)}<div class="xs muted">Diesel economizado = litros que a frota gastaria no consumo da linha de base do projeto (primeiras 4 semanas) nos mesmos km − litros gastos, × diesel. Diesel: Petrobras (média Brasil ou estado do cliente), via combustivelapi.com.br.</div></div>
+  <div class="card brand rise stack"><div class="swoosh"></div>${cardH('Premissas','Usadas no estudo, nos ganhos e nas oportunidades')}${kv('Preço do diesel em uso ('+esc(C.def.name)+')',fmt.brl(C.price,2)+'/L')}<div class="xs muted" style="margin-top:-8px">${esc(C.dsl.fonte)}${Math.abs(C.price-R.diesel)>0.005?' · padrão sem preço do cliente: '+fmt.brl(R.diesel,2)+'/L':''}</div>${kv('Valor por unidade',fmt.brl(R.defUnit,2)+'/mês')}${kv('Nota mínima para bônus (estimativa)',R.bonusMin)}<div class="xs muted">Diesel economizado = litros que a frota gastaria no consumo da linha de base do projeto (primeiras 4 semanas) nos mesmos km − litros gastos, × diesel. Diesel: Petrobras (média Brasil ou estado do cliente), via combustivelapi.com.br.</div></div>
   <div class="card rise stack">${cardH('Limites dos avisos','Só sinalizam; não mudam nenhum número')}${kv('Concentração da perda num só veículo',R.concPerda+'%')}${kv('Sem transmitir para o alerta de cobrança',R.diasCobranca+' dias')}${kv('Diferença de consumo pequena',' abaixo de '+R.difPequena+'%')}${kv('Mudança de km por dia',R.kmDiaMuda+'%')}${kv('Km de veículos presentes na base e agora','mínimo '+R.mixMin+'%')}${kv('Mudança no número de veículos',R.veicMuda+'%')}${kv('Diesel por hora de motor ligado parado',R.idleLph+' L')}${kv('Meta de motor ligado parado',R.idleMeta+'%')}<div class="xs muted">Nota Gobrax: Bom a partir de 70, Atenção de 40 a 69 e Crítico abaixo de 40.</div></div></div>`;
 }
 function setIntegration(C){
@@ -3250,11 +3310,11 @@ function setNotaConsumo(C){
   pts.forEach(p=>{const fora=(p.nota<45&&p.kmpl>=p75)||(p.nota>=70&&p.kmpl<=p25);g+=`<circle cx="${X(p.nota).toFixed(1)}" cy="${Y(p.kmpl).toFixed(1)}" r="${fora?6:4.5}" fill="${fora?'var(--laranja)':'var(--n500)'}" fill-opacity=".8" data-tt="${esc(`<b>${esc(p.nome)}</b> · ${p.mes}<br>Nota ${fmt.n(p.nota,0)} · ${fmt.n(p.kmpl,2)} km/l<br>${fmt.n(p.km,0)} km · veículo principal ${esc(p.placa)}`)}"/>`});
   const fora=pts.filter(p=>(p.nota<45&&p.kmpl>=p75)||(p.nota>=70&&p.kmpl<=p25)).sort((a,b)=>a.nota-b.nota);
   const rtxt=x=>x==null||x.r==null?'sem dado':`r = ${fmt.n(x.r,2)} (${x.n} pontos)`;
-  const tab=fora.length?`<div class="scroll-x"><table class="tbl"><thead><tr><th>Condutor</th><th>Mês</th><th class="r">Nota</th><th class="r">Km/l</th><th>Veículo principal</th><th class="r">Km/l médio do veículo (todos os condutores)</th></tr></thead><tbody>${fora.map(p=>{const m=mediaPlaca[p.placa];return`<tr><td><b>${esc(p.nome)}</b></td><td>${p.mes}</td><td class="r num">${fmt.n(p.nota,0)}</td><td class="r num">${fmt.n(p.kmpl,2)}</td><td>${esc(p.placa)}</td><td class="r num">${m&&m.l?fmt.n(m.km/m.l,2):'sem dado'}</td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty"><b>Nenhum caso fora do padrão</b></div>';
+  const tab=fora.length?`<div class="scroll-x"><table class="tbl"><thead><tr><th>Condutor</th><th>Mês</th><th class="r">Nota</th><th class="r">Km/l</th><th>Veículo principal</th><th class="r" data-tt="Média dos condutores deste veículo que entram no gráfico: com premiação no mês e pelo menos 500 km">Km/l médio do veículo (condutores com premiação e 500+ km)</th></tr></thead><tbody>${fora.map(p=>{const m=mediaPlaca[p.placa];return`<tr><td><b>${esc(p.nome)}</b></td><td>${p.mes}</td><td class="r num">${fmt.n(p.nota,0)}</td><td class="r num">${fmt.n(p.kmpl,2)}</td><td>${esc(p.placa)}</td><td class="r num">${m&&m.l?fmt.n(m.km/m.l,2):'sem dado'}</td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty"><b>Nenhum caso fora do padrão</b></div>';
   return`<div class="grid g-main sec"><div class="card rise">${cardH('Nota Gobrax × km/l',`${esc(C.def.name)} · cada ponto é um condutor num mês fechado · ${pts.length} pontos`)}<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">${g}</svg><div class="leg"><span><i style="background:var(--n500)"></i>Condutor no mês</span><span><i style="background:var(--laranja)"></i>Nota baixa com km/l alto, ou o inverso</span></div></div>
   <div class="card rise stack">${cardH('Correlação','Só leitura: não altera nota nem premiação')}<div class="kv"><span>Todos os pontos</span><b class="num">${rtxt({r:rG,n:pts.length})}</b></div><div class="kv"><span>Dentro do mesmo veículo principal</span><b class="num">${rtxt(rV)}</b></div><div class="kv"><span>Mesmo condutor, mês a mês</span><b class="num">${rtxt(rM)}</b></div>
   <p class="xs muted" style="margin:0">r vai de −1 a 1: perto de 0 = sem relação; positivo = nota maior com km/l maior. "Dentro do mesmo veículo" compara condutores no mesmo veículo, o que tira o efeito do modelo e da rota de cada caminhão. Não há modelo de veículo na API, por isso o veículo principal é o agrupamento usado.</p></div></div>
-  <div class="card rise sec">${cardH('Casos fora do padrão',`Nota abaixo de 45 com km/l no quartil de cima (≥ ${fmt.n(p75,2)}), ou nota 70+ com km/l no quartil de baixo (≤ ${fmt.n(p25,2)})`)}${tab}<div class="xs muted" style="margin-top:8px">A coluna da direita mostra quanto o veículo faz com todos os condutores: ajuda a ver se o km/l é do veículo ou do condutor. Não afirma causa.</div></div>`;
+  <div class="card rise sec">${cardH('Casos fora do padrão',`Nota abaixo de 45 com km/l no quartil de cima (≥ ${fmt.n(p75,2)}), ou nota 70+ com km/l no quartil de baixo (≤ ${fmt.n(p25,2)})`)}${tab}<div class="xs muted" style="margin-top:8px">A coluna da direita mostra quanto o veículo faz com os condutores do gráfico (com premiação no mês e 500 km ou mais): ajuda a ver se o km/l é do veículo ou do condutor. Não afirma causa.</div></div>`;
 }
 
 /* =====================================================================
@@ -3280,6 +3340,10 @@ function parseHash(){
   const q=Object.fromEntries(new URLSearchParams(qs||''));return{path,q};
 }
 function nav(route){const t='#/'+route;if(location.hash===t)render();else location.hash=t}
+/* troca de aba: entra no histórico (o voltar do navegador volta para a aba anterior) e fica no endereço */
+function tabGo(key,v,anim=true){const {path}=parseHash();S.u[key]=v;const t=TABKEY[path];if(t&&t[0]===key){const h='#/'+path+'?aba='+v;if(location.hash!==h)history.pushState(null,'',h)}go(anim)}
+/* endereço sempre com a tela e a aba que estão abertas (rota antiga, aba lembrada, aba inválida) */
+function syncHash(path){const t=TABKEY[path];const h='#/'+path+(t&&S.u[t[0]]?'?aba='+S.u[t[0]]:'');if(location.hash!==h)try{history.replaceState(null,'',h)}catch(e){}}
 
 async function buildCtx(){
   const cid=S.client;const fleet=await DB.load(cid);const P=resolvePeriod(S);
@@ -3339,8 +3403,8 @@ async function render(opt={}){
   else try{const C=await buildCtx();if(tok!==RTOK)return;html=printHead(C)+await ROUTES[path].f(C)}
   catch(e){console.error(e);html=`<div class="card" style="margin-top:24px"><h2>Algo deu errado ao montar esta tela</h2><p class="muted">${esc(e.message)}</p></div>`}
   if(tok!==RTOK)return;
-  view.classList.toggle('noanim',!anim);view.innerHTML=html;enhance(view,anim);
-  $$('.nav a').forEach(a=>a.classList.toggle('on',a.dataset.r===path));placeNav();renderTop();
+  view.classList.toggle('noanim',!anim);view.innerHTML=html;enhance(view,anim);if(CLIENT_DEFS.length)syncHash(path);
+  $$('.nav a').forEach(a=>{const on=a.dataset.r===path;a.classList.toggle('on',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});placeNav();renderTop();
   document.title=ROUTES[path].t+' · '+(LASTC?LASTC.def.name:'')+' · Análise de frota Gobrax';
   window.scrollTo(0,y);
   if(fsel){const el=$(fsel,view);if(el){el.focus();try{if(caret!=null)el.setSelectionRange(caret,caret)}catch(e){}}}
@@ -3382,7 +3446,7 @@ function shell(){
   const eu=REAL.eu||{nome:'Visitante'};
   const badge=REAL.on?`<span class="demo live" title="Dados buscados pelo servidor na API Gobrax">API GOBRAX</span>`:`<span class="demo" title="Fora da plataforma: dados gerados pelo adaptador de simulação">DADOS SIMULADOS</span>`;
   return`<div class="app" id="appRoot"><aside class="sidebar" id="sidebar"><div class="logo" aria-label="gobrax"><span class="g">go</span><span class="l">b</span><span class="l">r</span><span class="l">a</span><span class="l">x</span></div><nav class="nav" aria-label="Principal"><i class="nav-ind"></i>${nav}</nav><div class="side-foot"><button class="ctl icon" data-act="collapse" aria-label="Recolher menu" style="background:transparent;border-color:rgba(255,255,253,.2);color:#fff">${ico('menu',18)}</button></div></aside>
-  <div class="main"><header class="topbar" id="topbar"><button class="ctl icon menu-btn" data-act="menu" aria-label="Abrir menu">${ico('menu',18)}</button>
+  <div class="main"><header class="topbar" id="topbar"><button class="ctl icon menu-btn" data-act="menu" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar">${ico('menu',18)}</button>
     <div class="search">${ico('search',18)}<input id="gs" type="search" placeholder="Buscar placa ou condutor  ( / )" autocomplete="off" aria-label="Buscar placa ou condutor"><div class="sres" id="sres"></div></div>
     <div style="flex:1"></div>${badge}
     <div class="relative"><select class="ctl" id="clientSel" aria-label="Cliente"></select></div>
@@ -3475,8 +3539,8 @@ const ACT={
   pop:el=>{const id='pop-'+el.dataset.p;const p=$('#'+id);const was=p.classList.contains('open');closePops();if(!was){if(el.dataset.p==='period')p.innerHTML=periodPop();else if(el.dataset.p==='diesel')p.innerHTML=dieselPop();else if(el.dataset.p==='acct')p.innerHTML=acctPop();else if(el.dataset.p==='bell'){p.innerHTML=bellPop(LASTC);ST.notifRead=true;$('#bellDot').hidden=true}p.classList.add('open')}},
   logout:async()=>{try{await srv('/api/v1/auth/sair','POST')}catch(e){}location.replace('/')},
   theme:()=>{S.theme=S.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=S.theme;savePrefs();renderTop();mapsTheme()},
-  menu:()=>$('#sidebar').classList.toggle('open'),
-  collapse:()=>{S.collapsed=!S.collapsed;$('#sidebar').classList.remove('peek');$('#appRoot').classList.toggle('collapsed',S.collapsed);savePrefs();setTimeout(placeNav,420)},
+  menu:()=>setMenu(!$('#sidebar').classList.contains('open')),
+  collapse:()=>{if(innerWidth<=900){setMenu(false);return}S.collapsed=!S.collapsed;$('#sidebar').classList.remove('peek');$('#appRoot').classList.toggle('collapsed',S.collapsed);savePrefs();setTimeout(placeNav,420)},
   period:el=>{S.period.preset=el.dataset.v;if(el.dataset.v==='custom'&&!S.period.from){S.period.from=dIso(T0-29);S.period.to=TODAY}render({anim:false,keepScroll:true})},
   compare:el=>{S.compare=el.dataset.v;render({anim:false,keepScroll:true})},
   'go-prem':()=>{S.u.dataTab='regras';nav('dados')},
@@ -3485,13 +3549,13 @@ const ACT={
   csv:el=>{download((el.dataset.w==='fleet'?'frota':'motoristas')+'-'+S.client+'-'+TODAY+'.csv',csvFor(el.dataset.w==='drivers'?drvCtx(LASTC):LASTC,el.dataset.w),'text/csv;charset=utf-8');toast('Arquivo CSV gerado')},
   'ov-metric':el=>{S.u.ovMetric=el.dataset.v;go()},
   'trend-win':el=>{S.u.trendWin=el.dataset.v;go()},
-  'ret-tab':el=>{S.u.retTab=el.dataset.v;go(true)},
+  'ret-tab':el=>tabGo('retTab',el.dataset.v),
   'client-open':el=>{setClient(el.dataset.id);S.u.retTab='cliente';render({skeleton:true})},
-  'fleet-tab':el=>{S.u.fleetTab=el.dataset.v;if(el.dataset.v==='mapa'&&LASTC)loadExtras(LASTC.cid);go(true)},
+  'fleet-tab':el=>{if(el.dataset.v==='mapa'&&LASTC)loadExtras(LASTC.cid);tabGo('fleetTab',el.dataset.v)},
   'fleet-filial':el=>{S.u.fleetFilial=el.dataset.v;go()},
   'fleet-rank':el=>{S.u.fleetRank=el.dataset.v;go()},
   'veh-open':el=>openVehicle(LASTC,el.dataset.id),
-  'drv-tab':el=>{S.u.drvTab=el.dataset.v;go(true)},
+  'drv-tab':el=>tabGo('drvTab',el.dataset.v),
   'drv-det':el=>{S.u.drvDet=el.dataset.v;refreshDetail()},
   'drv-sel':el=>{S.u.drvSel=el.dataset.id;refreshDetail()},
   'drv-filter':el=>{S.u.drvFilter=el.dataset.v;go()},
@@ -3537,7 +3601,7 @@ const ACT={
   'tel-imp-fechar':()=>{closeOv();setTimeout(go,220)},
   'tel-imp-voltar':()=>{TEL_IMP.lido=null;TEL_IMP.forcar=false;telImpRedraw()},
   'tel-imp-salvar':async el=>{if(TEL_IMP.busy)return;el.disabled=true;await telImpSalvar(TEL_IMP.cid)},
-  'data-tab':el=>{S.u.dataTab=el.dataset.v;go(true)},
+  'data-tab':el=>tabGo('dataTab',el.dataset.v),
   'est-gran':el=>{S.u.estGran=el.dataset.v;go()},
   'contrato-salvar':async el=>{
     const ler=id=>{const s=String(($('#'+id)||{}).value||'').trim().replace(/\s|R\$/g,'');if(!s)return null;return Number(s.includes(',')?s.replace(/\./g,'').replace(',','.'):/^\d{1,3}(\.\d{3})+$/.test(s)?s.replace(/\./g,''):s)};
@@ -3558,6 +3622,8 @@ async function marcaEnviada(el,on){
   }catch(e){toast(e.message)}
   go();
 }
+/* menu lateral no celular: abre por cima com fundo escuro; fecha ao tocar fora, no Esc ou ao navegar */
+function setMenu(on){const sb=$('#sidebar');if(!sb)return;sb.classList.toggle('open',on);const b=$('[data-act=menu]');if(b)b.setAttribute('aria-expanded',String(on))}
 function setClient(id){S.client=id;S.u.drvSel=null;S.u.fleetFilial='';S.u.msgDay='';S.u.msgDrv=null;S.u.weekSel=null;S.u.premMonth='';savePrefs()}
 
 /* ---------- eventos ---------- */
@@ -3566,6 +3632,7 @@ function bind(){
     const el=e.target.closest('[data-act]');
     if(!e.target.closest('.relative'))closePops();
     if(!e.target.closest('.search'))$('#sres').classList.remove('open');
+    if($('#sidebar').classList.contains('open')&&!e.target.closest('#sidebar,[data-act=menu]'))setMenu(false);
     if(!el)return;const a=ACT[el.dataset.act];if(!a)return;
     if(!(el.tagName==='A'&&el.getAttribute('href')))e.preventDefault();
     if(el.dataset.act==='pop-close'){closePops();return}
@@ -3588,7 +3655,7 @@ function bind(){
     const tq=e.target.closest('[data-chg="tel-q"]');if(tq){S.u.telQ=tq.value;clearTimeout(bind.t);bind.t=setTimeout(go,180)}});
   $('#clientSel').addEventListener('change',e=>{setClient(e.target.value);render({skeleton:true})});
   window.addEventListener('resize',()=>{clearTimeout(bind.rz);bind.rz=setTimeout(()=>fitCharts(document,true),180)});
-  window.addEventListener('hashchange',()=>{const {path,q}=parseHash();const t=TABKEY[path];if(t&&q.aba&&t[1][q.aba]){S.u[t[0]]=t[1][q.aba]===1?q.aba:t[1][q.aba]}closeOv();closePops();$('#sidebar').classList.remove('open');render({skeleton:false})});
+  window.addEventListener('hashchange',()=>{const {path,q}=parseHash();const t=TABKEY[path];if(t&&q.aba&&t[1][q.aba]){S.u[t[0]]=t[1][q.aba]===1?q.aba:t[1][q.aba]}closeOv();closePops();setMenu(false);render({skeleton:false})});
   /* busca global */
   const gs=$('#gs'),sres=$('#sres');
   gs.addEventListener('input',()=>{const q=gs.value.trim().toLowerCase();if(q.length<2){sres.classList.remove('open');return}
@@ -3597,7 +3664,9 @@ function bind(){
     sres.innerHTML=rs.length?rs.map(v=>`<button data-act="gs-pick" data-id="${esc(v.id)}"><div class="ava">${initials(v.driver)}</div><div><b>${esc(v.driver)}</b><div class="xs muted">${esc(vSub(v))}</div></div></button>`).join(''):'<div class="empty"><b>Nada encontrado</b></div>';sres.classList.add('open')});
   gs.addEventListener('keydown',e=>{if(e.key==='Enter'){const b=$('button',sres);if(b)b.click()}if(e.key==='Escape'){sres.classList.remove('open');gs.blur()}});
   ACT['gs-pick']=el=>{gs.value='';sres.classList.remove('open');ACT['drv-open'](el)};
-  document.addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();gs.focus()}if(e.key==='Escape'){closeOv();closePops()}});
+  document.addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();gs.focus()}if(e.key==='Escape'){closeOv();closePops();setMenu(false)}
+    /* linhas, cartões e barras clicáveis (div/tr com data-act) também abrem pelo teclado */
+    if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('[data-act]:not(button):not(a):not(input):not(select):not(textarea):not(label)')){e.preventDefault();e.target.click()}});
   /* tooltip */
   const tt=$('#tt');
   document.addEventListener('mouseover',e=>{const el=e.target.closest('[data-tt]');if(!el){tt.classList.remove('on');return}tt.innerHTML=el.getAttribute('data-tt');tt.classList.add('on')});

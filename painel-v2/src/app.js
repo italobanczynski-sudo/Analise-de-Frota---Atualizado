@@ -21,6 +21,10 @@ function parseHash(){
   const q=Object.fromEntries(new URLSearchParams(qs||''));return{path,q};
 }
 function nav(route){const t='#/'+route;if(location.hash===t)render();else location.hash=t}
+/* troca de aba: entra no histórico (o voltar do navegador volta para a aba anterior) e fica no endereço */
+function tabGo(key,v,anim=true){const {path}=parseHash();S.u[key]=v;const t=TABKEY[path];if(t&&t[0]===key){const h='#/'+path+'?aba='+v;if(location.hash!==h)history.pushState(null,'',h)}go(anim)}
+/* endereço sempre com a tela e a aba que estão abertas (rota antiga, aba lembrada, aba inválida) */
+function syncHash(path){const t=TABKEY[path];const h='#/'+path+(t&&S.u[t[0]]?'?aba='+S.u[t[0]]:'');if(location.hash!==h)try{history.replaceState(null,'',h)}catch(e){}}
 
 async function buildCtx(){
   const cid=S.client;const fleet=await DB.load(cid);const P=resolvePeriod(S);
@@ -80,8 +84,8 @@ async function render(opt={}){
   else try{const C=await buildCtx();if(tok!==RTOK)return;html=printHead(C)+await ROUTES[path].f(C)}
   catch(e){console.error(e);html=`<div class="card" style="margin-top:24px"><h2>Algo deu errado ao montar esta tela</h2><p class="muted">${esc(e.message)}</p></div>`}
   if(tok!==RTOK)return;
-  view.classList.toggle('noanim',!anim);view.innerHTML=html;enhance(view,anim);
-  $$('.nav a').forEach(a=>a.classList.toggle('on',a.dataset.r===path));placeNav();renderTop();
+  view.classList.toggle('noanim',!anim);view.innerHTML=html;enhance(view,anim);if(CLIENT_DEFS.length)syncHash(path);
+  $$('.nav a').forEach(a=>{const on=a.dataset.r===path;a.classList.toggle('on',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});placeNav();renderTop();
   document.title=ROUTES[path].t+' · '+(LASTC?LASTC.def.name:'')+' · Análise de frota Gobrax';
   window.scrollTo(0,y);
   if(fsel){const el=$(fsel,view);if(el){el.focus();try{if(caret!=null)el.setSelectionRange(caret,caret)}catch(e){}}}
@@ -123,7 +127,7 @@ function shell(){
   const eu=REAL.eu||{nome:'Visitante'};
   const badge=REAL.on?`<span class="demo live" title="Dados buscados pelo servidor na API Gobrax">API GOBRAX</span>`:`<span class="demo" title="Fora da plataforma: dados gerados pelo adaptador de simulação">DADOS SIMULADOS</span>`;
   return`<div class="app" id="appRoot"><aside class="sidebar" id="sidebar"><div class="logo" aria-label="gobrax"><span class="g">go</span><span class="l">b</span><span class="l">r</span><span class="l">a</span><span class="l">x</span></div><nav class="nav" aria-label="Principal"><i class="nav-ind"></i>${nav}</nav><div class="side-foot"><button class="ctl icon" data-act="collapse" aria-label="Recolher menu" style="background:transparent;border-color:rgba(255,255,253,.2);color:#fff">${ico('menu',18)}</button></div></aside>
-  <div class="main"><header class="topbar" id="topbar"><button class="ctl icon menu-btn" data-act="menu" aria-label="Abrir menu">${ico('menu',18)}</button>
+  <div class="main"><header class="topbar" id="topbar"><button class="ctl icon menu-btn" data-act="menu" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar">${ico('menu',18)}</button>
     <div class="search">${ico('search',18)}<input id="gs" type="search" placeholder="Buscar placa ou condutor  ( / )" autocomplete="off" aria-label="Buscar placa ou condutor"><div class="sres" id="sres"></div></div>
     <div style="flex:1"></div>${badge}
     <div class="relative"><select class="ctl" id="clientSel" aria-label="Cliente"></select></div>
@@ -216,8 +220,8 @@ const ACT={
   pop:el=>{const id='pop-'+el.dataset.p;const p=$('#'+id);const was=p.classList.contains('open');closePops();if(!was){if(el.dataset.p==='period')p.innerHTML=periodPop();else if(el.dataset.p==='diesel')p.innerHTML=dieselPop();else if(el.dataset.p==='acct')p.innerHTML=acctPop();else if(el.dataset.p==='bell'){p.innerHTML=bellPop(LASTC);ST.notifRead=true;$('#bellDot').hidden=true}p.classList.add('open')}},
   logout:async()=>{try{await srv('/api/v1/auth/sair','POST')}catch(e){}location.replace('/')},
   theme:()=>{S.theme=S.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=S.theme;savePrefs();renderTop();mapsTheme()},
-  menu:()=>$('#sidebar').classList.toggle('open'),
-  collapse:()=>{S.collapsed=!S.collapsed;$('#sidebar').classList.remove('peek');$('#appRoot').classList.toggle('collapsed',S.collapsed);savePrefs();setTimeout(placeNav,420)},
+  menu:()=>setMenu(!$('#sidebar').classList.contains('open')),
+  collapse:()=>{if(innerWidth<=900){setMenu(false);return}S.collapsed=!S.collapsed;$('#sidebar').classList.remove('peek');$('#appRoot').classList.toggle('collapsed',S.collapsed);savePrefs();setTimeout(placeNav,420)},
   period:el=>{S.period.preset=el.dataset.v;if(el.dataset.v==='custom'&&!S.period.from){S.period.from=dIso(T0-29);S.period.to=TODAY}render({anim:false,keepScroll:true})},
   compare:el=>{S.compare=el.dataset.v;render({anim:false,keepScroll:true})},
   'go-prem':()=>{S.u.dataTab='regras';nav('dados')},
@@ -226,13 +230,13 @@ const ACT={
   csv:el=>{download((el.dataset.w==='fleet'?'frota':'motoristas')+'-'+S.client+'-'+TODAY+'.csv',csvFor(el.dataset.w==='drivers'?drvCtx(LASTC):LASTC,el.dataset.w),'text/csv;charset=utf-8');toast('Arquivo CSV gerado')},
   'ov-metric':el=>{S.u.ovMetric=el.dataset.v;go()},
   'trend-win':el=>{S.u.trendWin=el.dataset.v;go()},
-  'ret-tab':el=>{S.u.retTab=el.dataset.v;go(true)},
+  'ret-tab':el=>tabGo('retTab',el.dataset.v),
   'client-open':el=>{setClient(el.dataset.id);S.u.retTab='cliente';render({skeleton:true})},
-  'fleet-tab':el=>{S.u.fleetTab=el.dataset.v;if(el.dataset.v==='mapa'&&LASTC)loadExtras(LASTC.cid);go(true)},
+  'fleet-tab':el=>{if(el.dataset.v==='mapa'&&LASTC)loadExtras(LASTC.cid);tabGo('fleetTab',el.dataset.v)},
   'fleet-filial':el=>{S.u.fleetFilial=el.dataset.v;go()},
   'fleet-rank':el=>{S.u.fleetRank=el.dataset.v;go()},
   'veh-open':el=>openVehicle(LASTC,el.dataset.id),
-  'drv-tab':el=>{S.u.drvTab=el.dataset.v;go(true)},
+  'drv-tab':el=>tabGo('drvTab',el.dataset.v),
   'drv-det':el=>{S.u.drvDet=el.dataset.v;refreshDetail()},
   'drv-sel':el=>{S.u.drvSel=el.dataset.id;refreshDetail()},
   'drv-filter':el=>{S.u.drvFilter=el.dataset.v;go()},
@@ -278,7 +282,7 @@ const ACT={
   'tel-imp-fechar':()=>{closeOv();setTimeout(go,220)},
   'tel-imp-voltar':()=>{TEL_IMP.lido=null;TEL_IMP.forcar=false;telImpRedraw()},
   'tel-imp-salvar':async el=>{if(TEL_IMP.busy)return;el.disabled=true;await telImpSalvar(TEL_IMP.cid)},
-  'data-tab':el=>{S.u.dataTab=el.dataset.v;go(true)},
+  'data-tab':el=>tabGo('dataTab',el.dataset.v),
   'est-gran':el=>{S.u.estGran=el.dataset.v;go()},
   'contrato-salvar':async el=>{
     const ler=id=>{const s=String(($('#'+id)||{}).value||'').trim().replace(/\s|R\$/g,'');if(!s)return null;return Number(s.includes(',')?s.replace(/\./g,'').replace(',','.'):/^\d{1,3}(\.\d{3})+$/.test(s)?s.replace(/\./g,''):s)};
@@ -299,6 +303,8 @@ async function marcaEnviada(el,on){
   }catch(e){toast(e.message)}
   go();
 }
+/* menu lateral no celular: abre por cima com fundo escuro; fecha ao tocar fora, no Esc ou ao navegar */
+function setMenu(on){const sb=$('#sidebar');if(!sb)return;sb.classList.toggle('open',on);const b=$('[data-act=menu]');if(b)b.setAttribute('aria-expanded',String(on))}
 function setClient(id){S.client=id;S.u.drvSel=null;S.u.fleetFilial='';S.u.msgDay='';S.u.msgDrv=null;S.u.weekSel=null;S.u.premMonth='';savePrefs()}
 
 /* ---------- eventos ---------- */
@@ -307,6 +313,7 @@ function bind(){
     const el=e.target.closest('[data-act]');
     if(!e.target.closest('.relative'))closePops();
     if(!e.target.closest('.search'))$('#sres').classList.remove('open');
+    if($('#sidebar').classList.contains('open')&&!e.target.closest('#sidebar,[data-act=menu]'))setMenu(false);
     if(!el)return;const a=ACT[el.dataset.act];if(!a)return;
     if(!(el.tagName==='A'&&el.getAttribute('href')))e.preventDefault();
     if(el.dataset.act==='pop-close'){closePops();return}
@@ -329,7 +336,7 @@ function bind(){
     const tq=e.target.closest('[data-chg="tel-q"]');if(tq){S.u.telQ=tq.value;clearTimeout(bind.t);bind.t=setTimeout(go,180)}});
   $('#clientSel').addEventListener('change',e=>{setClient(e.target.value);render({skeleton:true})});
   window.addEventListener('resize',()=>{clearTimeout(bind.rz);bind.rz=setTimeout(()=>fitCharts(document,true),180)});
-  window.addEventListener('hashchange',()=>{const {path,q}=parseHash();const t=TABKEY[path];if(t&&q.aba&&t[1][q.aba]){S.u[t[0]]=t[1][q.aba]===1?q.aba:t[1][q.aba]}closeOv();closePops();$('#sidebar').classList.remove('open');render({skeleton:false})});
+  window.addEventListener('hashchange',()=>{const {path,q}=parseHash();const t=TABKEY[path];if(t&&q.aba&&t[1][q.aba]){S.u[t[0]]=t[1][q.aba]===1?q.aba:t[1][q.aba]}closeOv();closePops();setMenu(false);render({skeleton:false})});
   /* busca global */
   const gs=$('#gs'),sres=$('#sres');
   gs.addEventListener('input',()=>{const q=gs.value.trim().toLowerCase();if(q.length<2){sres.classList.remove('open');return}
@@ -338,7 +345,9 @@ function bind(){
     sres.innerHTML=rs.length?rs.map(v=>`<button data-act="gs-pick" data-id="${esc(v.id)}"><div class="ava">${initials(v.driver)}</div><div><b>${esc(v.driver)}</b><div class="xs muted">${esc(vSub(v))}</div></div></button>`).join(''):'<div class="empty"><b>Nada encontrado</b></div>';sres.classList.add('open')});
   gs.addEventListener('keydown',e=>{if(e.key==='Enter'){const b=$('button',sres);if(b)b.click()}if(e.key==='Escape'){sres.classList.remove('open');gs.blur()}});
   ACT['gs-pick']=el=>{gs.value='';sres.classList.remove('open');ACT['drv-open'](el)};
-  document.addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();gs.focus()}if(e.key==='Escape'){closeOv();closePops()}});
+  document.addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();gs.focus()}if(e.key==='Escape'){closeOv();closePops();setMenu(false)}
+    /* linhas, cartões e barras clicáveis (div/tr com data-act) também abrem pelo teclado */
+    if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('[data-act]:not(button):not(a):not(input):not(select):not(textarea):not(label)')){e.preventDefault();e.target.click()}});
   /* tooltip */
   const tt=$('#tt');
   document.addEventListener('mouseover',e=>{const el=e.target.closest('[data-tt]');if(!el){tt.classList.remove('on');return}tt.innerHTML=el.getAttribute('data-tt');tt.classList.add('on')});

@@ -15,7 +15,7 @@ const IND=[
   {k:'fm',l:'Freio motor',s:'Uso do freio motor nas reduções',g:'Indicadores de condução',get:a=>a.fm,d:1,u:'%',up:true},
   {k:'pa',l:'Piloto automático',s:'Tempo rodando com piloto automático',g:'Indicadores de condução',get:a=>a.pa,d:1,u:'%',up:true},
   {k:'exv',l:'Excesso de velocidade',s:'Tempo acima do limite de velocidade',g:'Indicadores de condução',get:a=>a.exv,d:1,u:'%',up:false},
-  {k:'score',l:'Nota Gobrax',s:'Nota ponderada pelos km rodados',g:'Indicadores de condução',get:a=>a.score,d:0,u:' pts',up:true},
+  {k:'score',l:'Nota Gobrax',s:'Nota da premiação Gobrax, de 0 a 100',g:'Indicadores de condução',get:a=>a.score,d:0,u:' pts',up:true},
   {k:'kmpl',l:'Média de consumo',s:'Quilômetros por litro',g:'Consumo e eficiência',get:a=>a.kmpl,d:2,u:' km/l',up:true},
   {k:'lph100',l:'Litros a cada 100 km',s:'Consumo relativo à distância',g:'Consumo e eficiência',get:a=>a.lph100,d:1,u:' L',up:false},
   {k:'l',l:'Diesel consumido',s:'Total de litros no período',g:'Consumo e eficiência',get:a=>a.l,d:0,u:' L',up:null},
@@ -47,7 +47,7 @@ function buckets(C,gran,id){
   if(gran==='dia'){for(let t=C.P.from;t<=C.P.to;t++)push(t,t,fmt.dm(dIso(t)))}
   else if(gran==='semana'){const mon=T0-((wdOf(T0)+6)%7);for(let i=7;i>=0;i--){const f=mon-7*i,e=Math.min(T0,f+6);if(e<start)continue;push(f,e,fmt.dm(dIso(Math.max(f,start))),f+6)}}
   else if(gran==='quinzena'){const d=new Date(T0*DAY);let y=d.getUTCFullYear(),m=d.getUTCMonth();const list=[];
-    for(let k=0;k<7;k++){const first=dIdx(`${y}-${String(m+1).padStart(2,'0')}-01`),mid=first+14,last=Math.round(Date.UTC(y,m+1,1)/DAY)-1;list.unshift([mid+1,Math.min(T0,last),`2ª quinz. ${MESES[m]}`,last],[first,Math.min(T0,mid),`1ª quinz. ${MESES[m]}`,mid]);m--;if(m<0){m=11;y--}}
+    for(let k=0;k<7;k++){const first=dIdx(`${y}-${String(m+1).padStart(2,'0')}-01`),mid=first+14,last=Math.round(Date.UTC(y,m+1,1)/DAY)-1;list.unshift([first,Math.min(T0,mid),`1ª quinz. ${MESES[m]}`,mid],[mid+1,Math.min(T0,last),`2ª quinz. ${MESES[m]}`,last]);m--;if(m<0){m=11;y--}}
     list.filter(x=>x[0]<=T0&&x[1]>=start).slice(-6).forEach(x=>push(x[0],x[1],x[2],x[3]))}
   else{const d=new Date(T0*DAY);let y=d.getUTCFullYear(),m=d.getUTCMonth();const list=[];
     for(let k=0;k<6;k++){const first=dIdx(`${y}-${String(m+1).padStart(2,'0')}-01`),last=Math.round(Date.UTC(y,m+1,1)/DAY)-1;list.unshift([first,Math.min(T0,last),MESES[m]+'/'+String(y).slice(2),last]);m--;if(m<0){m=11;y--}}
@@ -66,6 +66,8 @@ function gaugeNota(v,sub='NOTA GOBRAX',ink=false){
 
 /* ---------- Radar "Perfil de condução" ---------- */
 function radar(axes){
+  /* eixo sem média da frota não tem referência (o cinza ficaria em 50% sem valor): sai do gráfico */
+  axes=axes.filter(a=>a.fleet!=null&&isFinite(a.fleet)&&a.fleet!==0);
   const have=axes.filter(a=>a.cur!=null&&a.fleet);if(have.length<3)return`<div class="empty" style="padding:40px 10px"><b>Poucos indicadores</b>Faltam dados para montar o gráfico de teia.</div>`;
   const Sz=340,c=Sz/2,R=98,n=axes.length;
   const rr=(v,f,up)=>{if(v==null||!f)return .04;const q=up?v/f:(v>0?f/v:2);return clamp(.5+(q-1)*.8,.06,1)};
@@ -93,7 +95,7 @@ function scatter(pts,o){
   let xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);let xlo=Math.min(...xs),xhi=Math.max(...xs),yl=Math.max(Math.abs(Math.min(...ys)),Math.abs(Math.max(...ys)),5);
   const px=(xhi-xlo)*.1||.1;xlo-=px;xhi+=px;yl=Math.ceil(yl*1.1/5)*5;
   const X=v=>pl+(v-xlo)/(xhi-xlo)*(W-pl-pr),Y=v=>pt+(yl-v)/(2*yl)*(H-pt-pb);
-  const mx=X(o.xMid),my=Y(o.yMid);
+  const mx=clamp(X(o.xMid),pl,W-pr),my=clamp(Y(o.yMid),pt,H-pb);
   let g=`<rect x="${mx}" y="${pt}" width="${Math.max(0,W-pr-mx)}" height="${my-pt}" fill="var(--ok-s)" opacity=".55"/><rect x="${pl}" y="${my}" width="${Math.max(0,mx-pl)}" height="${H-pb-my}" fill="var(--bad-s)" opacity=".55"/>`;
   g+=`<text class="ql" x="${W-pr-8}" y="${pt+16}" text-anchor="end">${o.q[0]}</text><text class="ql" x="${pl+8}" y="${pt+16}">${o.q[1]}</text><text class="ql" x="${W-pr-8}" y="${H-pb-10}" text-anchor="end">${o.q[2]}</text><text class="ql" x="${pl+8}" y="${H-pb-10}">${o.q[3]}</text>`;
   for(let k=-yl;k<=yl;k+=yl/2){g+=`<line class="grid-l" x1="${pl}" x2="${W-pr}" y1="${Y(k)}" y2="${Y(k)}"/><text x="${pl-8}" y="${Y(k)+4}" text-anchor="end">${k>0?'+':k<0?'−':''}${fmt.n(Math.abs(k),0)}%</text>`}
@@ -149,7 +151,7 @@ function dailyBars(vals,labels,o={}){
   const max0=Math.max(...v)||1;const nice=r=>{const p=Math.pow(10,Math.floor(Math.log10(r)));const f=r/p;return(f<1.5?1:f<3?2:f<7?5:10)*p};
   const stp=nice(max0/4),hi=Math.ceil(max0/stp)*stp;const n=vals.length,bw=(W-pl-pr)/n;const y=x=>pt+(hi-x)/hi*(H-pt-pb);const id=uid('ht');
   let g=`<defs><pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--soft)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--n300)" stroke-width="2.4"/></pattern></defs>`;
-  for(let k=0;k<=hi+1e-9;k+=stp)g+=`<line class="grid-l" x1="${pl}" x2="${W-pr}" y1="${y(k)}" y2="${y(k)}"/><text x="${pl-8}" y="${y(k)+4}" text-anchor="end">${fmt.n(k,0)}</text>`;
+  const dk=stp<0.1?2:stp<1?1:0;for(let j=0,nt=Math.round(hi/stp);j<=nt;j++){const k=j*stp;g+=`<line class="grid-l" x1="${pl}" x2="${W-pr}" y1="${y(k)}" y2="${y(k)}"/><text x="${pl-8}" y="${y(k)+4}" text-anchor="end">${fmt.n(k,dk)}</text>`}
   const st=Math.max(1,Math.ceil(n/8));labels.forEach((l,i)=>{if(i%st===0)g+=`<text x="${pl+bw*i+bw/2}" y="${H-8}" text-anchor="middle">${esc(l)}</text>`});
   const bars=vals.map((x,i)=>x==null?'':`<rect class="dbar" style="--i:${i}" x="${(pl+bw*i+bw*.15).toFixed(1)}" y="${y(x).toFixed(1)}" width="${(bw*.7).toFixed(1)}" height="${(H-pb-y(x)).toFixed(1)}" rx="3" fill="url(#${id})" data-tt="<b>${esc(labels[i])}</b><br>${fmt.n(x,o.d||0)}${o.u||''}"/>`).join('');
   const avg=o.avg!=null&&isFinite(o.avg)?`<line x1="${pl}" x2="${W-pr}" y1="${y(o.avg)}" y2="${y(o.avg)}" stroke="var(--n500)" stroke-dasharray="5 4" stroke-width="1.5"/>`:'';
@@ -169,7 +171,8 @@ function monthBars(rows,o={}){ // rows:[{label,inv,econ,sub}]
   /* eixo da direita: consumo (km/l), com folga em volta da linha de base */
   let kLo=0,kHi=1;if(comK){kLo=Math.min(o.base,...kv);kHi=Math.max(o.base,...kv);const f=Math.max(.05,(kHi-kLo)*.25);kLo-=f;kHi+=f}
   const yk=v=>pt+(kHi-v)/(kHi-kLo)*(H-pt-pb);
-  let g='';for(let v=lo;v<=hi+1e-9;v+=stp)g+=`<line class="grid-l" x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}"/><text x="${pl-8}" y="${y(v)+4}" text-anchor="end">${v?'R$ '+k(v):'0'}</text>`;
+  /* passo inteiro (sem somar ponto flutuante) e sinal antes do R$, como em fmt.brl: −R$ 1,2 mil */
+  let g='';for(let j=0,nt=Math.round((hi-lo)/stp);j<=nt;j++){const v=lo+j*stp;g+=`<line class="grid-l" x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}"/><text x="${pl-8}" y="${y(v)+4}" text-anchor="end">${Math.abs(v)<1e-9?'0':(v<0?'−':'')+'R$ '+k(Math.abs(v))}</text>`}
   if(lo<0)g+=`<line x1="${pl}" x2="${W-pr}" y1="${y(0)}" y2="${y(0)}" stroke="var(--n500)" stroke-width="1.5"/>`;
   const bar=(x,v,cls,fill,i,tip)=>{if(v==null||!isFinite(v))return'';const y0=y(0),yv=y(v),top=Math.min(y0,yv),h=Math.max(1,Math.abs(y0-yv));
     return`<rect class="dbar" style="--i:${i};transform-origin:${v>=0?'bottom':'top'}" x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${muitas?1.5:4}" fill="${fill}" data-tt="${esc(tip)}"/>${muitas?'':`<text x="${(x+bw/2).toFixed(1)}" y="${(v>=0?top-6:top+h+13).toFixed(1)}" text-anchor="middle" style="font-weight:700;font-size:11px;fill:var(--text)">${k(v)}</text>`}`};

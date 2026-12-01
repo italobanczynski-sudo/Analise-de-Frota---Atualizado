@@ -78,10 +78,12 @@ type Condutor_t struct {
 	Telefone  string `json:"telefone"`
 	UltimoDia string `json:"ultimo_dia"` // vazio = não rodou nos últimos DiasCondutores dias (só tem telefone)
 	Dias      int    `json:"dias"`       // dias com registro nos últimos DiasCondutores dias
-	Desligado bool   `json:"desligado"`  // desligado do cliente: fora da fila de mensagens e do robô
+	// Desligado fica sempre false: desligado não entra na lista (mantido para o painel e o robô que ainda leem o campo)
+	Desligado bool `json:"desligado"`
 }
 
-// Condutores lista os motoristas que rodaram nos últimos 90 dias e os que já têm telefone, em ordem alfabética.
+// Condutores lista os motoristas que rodaram nos últimos 90 dias e os que já têm telefone, em ordem alfabética,
+// menos os desligados.
 // Vale todo vínculo de motorista com veículo (registros_motoristas), não só o motorista principal do veículo no dia:
 // quem revezou ou dirigiu parte do dia também entra.
 func (m *mensagem_t) Condutores(ctx context.Context, clienteID int64) ([]Condutor_t, error) {
@@ -128,21 +130,16 @@ func (m *mensagem_t) Condutores(ctx context.Context, clienteID int64) ([]Conduto
 		}
 		c.Telefone = t.Telefone
 	}
-	desl, err := m.d.listarDesligados(ctx, clienteID)
+	// desligado sai da plataforma: não aparece aqui (a lista dele, para reativar, é Desligados)
+	desligados, err := m.desligados(ctx, clienteID)
 	if err != nil {
 		return nil, err
 	}
-	for _, d := range desl {
-		c := por[d.Chave]
-		if c == nil {
-			c = &Condutor_t{Motorista: d.Motorista}
-			por[d.Chave] = c
-		}
-		c.Desligado = true
-	}
 	out := make([]Condutor_t, 0, len(por))
-	for _, c := range por {
-		out = append(out, *c)
+	for k, c := range por {
+		if !desligados[k] {
+			out = append(out, *c)
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return ChaveMotorista(out[i].Motorista) < ChaveMotorista(out[j].Motorista) })
 	return out, nil

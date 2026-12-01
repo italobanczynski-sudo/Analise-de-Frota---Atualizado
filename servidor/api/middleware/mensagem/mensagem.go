@@ -126,3 +126,15 @@ func (m Mensagem_t) Enviadas(ctx context.Context) *middleware.Response_t {
 	}
 	return middleware.RetOkData(r)
 }
+
+// Desligados lista os motoristas desligados do cliente (a única lista em que eles aparecem), para reativar
+func (m Mensagem_t) Desligados(ctx context.Context) *middleware.Response_t {
+	if _, err := modcliente.NewCliente().Buscar(ctx, m.ClienteID); err != nil {
+		return middleware.RetErro(err)
+	}
+	r, err := modmensagem.NewMensagem().Desligados(ctx, m.ClienteID)
+	if err != nil {
+		return middleware.RetErro(err)
+	}
+	return middleware.RetOkData(r)
+}

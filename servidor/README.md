@@ -1,4 +1,4 @@
-# Plataforma Análise de Frota: servidor (Go)
+# GO360: servidor (Go)
 
 Busca os dados da API Gobrax de cada cliente, guarda no Postgres e entrega pela API HTTP e pelas telas da plataforma (login, clientes e usuários). Substituiu o antigo script `busca-de-dados/puxar.mjs`, que saiu do projeto. Segue o padrão Go da Gobrax (Clean Architecture: `adapters` → `modules` → `api` → `background`).
 
@@ -73,20 +73,20 @@ Parar: `docker compose down` (os dados ficam no volume `dados`; `docker compose 
 ## Funcionalidades
 
 - **Login** por e-mail e senha; **primeiro acesso** e **esqueci minha senha** por código de 6 dígitos enviado por e-mail; **link de convite** gerado pelo administrador.
-- **Clientes**: lista com a situação da última busca; administrador cadastra e troca o token; colaborador e administrador pedem uma busca na hora.
+- **Clientes**: lista com a situação da última busca; colaborador e administrador pedem uma busca na hora. Cadastrar cliente e trocar token não são funções da plataforma (as rotas da API continuam, porque são o caminho para incluir um cliente novo; veja a tabela da API).
 - **Usuários** (só administrador): convidar, trocar perfil, desativar/reativar, gerar novo link de convite ou de senha.
 - **Busca automática** (`v1/vehicle-statistics`, `v1/vehicle-performance`, `v2/vehicle-odometer`, `v2/driversOverview`): logo que sobe e a cada `COLETA_INTERVALO_MIN`. Na primeira vez, os últimos `COLETA_DIAS`; depois, do último dia buscado (refeito) até hoje. 404 é dia sem dado; falha pontual pula o dia sem apagar o que já havia; três falhas seguidas desligam aquele tipo na rodada. Entre uma busca e outra, a cada `COLETA_HOJE_MIN` o servidor refaz só o dia de hoje (estatísticas, performance e motoristas), para os números do painel andarem ao longo do dia; pula cliente em pausa pedida pela API, com erro ou nunca buscado. O painel relê os dados a cada 5 min.
 - **Painel em `/painel`** (painel-v2, com todas as telas): depois do login a pessoa cai nele. Ele lê os dados que o servidor busca na API Gobrax (`/api/v1/painel/dados`: dia a dia de cada veículo, vínculos de cada motorista, odômetro e premiação do último ano). Na parte de motoristas, cada um tem só o tempo do vínculo dele com o veículo (`registros_motoristas`): quem ficou o dia todo usa a linha do veículo, e os vínculos parciais são buscados na API só nos trechos daquele motorista. Isso gasta mais chamadas à performance nos dias com troca de motorista. A base de documentos (`/api/v1/base`, `base_documentos`) guarda as premissas de cada cliente (contrato e diesel). O leitor só lê; colaborador e admin gravam. `/painel/classico` (o painel antigo, que saiu em 26/11/2026) redireciona para `/painel`.
-- **Mensagens do dia** (painel, Motoristas → Mensagens): a análise de cada motorista que rodou no dia (km, média km/l e os indicadores da plataforma Gobrax: Início de Faixa Verde, Aproveitamento de Embalo, Motor Ligado Parado, Acelerando acima do Verde, Excesso de Velocidade, Piloto Automático e Pedal Crítico, cada um contra o dia anterior em que ele rodou; nota do mês contra o mês anterior, evolução e o que melhorar; com mais de um veículo no dia, cada percentual é ponderado pela própria base, como a plataforma), pronta para copiar e mandar pelo WhatsApp. Não há envio automático: com o telefone do motorista cadastrado (`telefones_motoristas`, só colaborador e admin veem), o botão WhatsApp abre a conversa com o texto pronto e copia o texto (no link, o WhatsApp Web troca os emojis por "�"); depois de enviar, a pessoa marca como enviada (ou desmarca). O robô do WhatsApp (`robo-whatsapp/`) faz o mesmo sozinho. Os telefones são cadastrados em Motoristas → Telefones. Cada marca guarda um retrato da análise (`mensagens_enviadas`), e o painel mostra os dias com mensagem e se o motorista melhorou, nos 7 dias seguintes, no ponto apontado.
+- **Mensagens do dia** (painel, Motoristas → Mensagens): a análise de cada motorista que dirigiu no dia, montada pelas linhas por vínculo (`registros_motoristas`: só o tempo de cada motorista em cada veículo, a mesma fonte da lista de condutores). Quem só revezou um veículo também recebe, e quem dirigiu mais de um veículo recebe uma mensagem só, com km, litros e horas somados (dia sem nenhuma linha por vínculo usa a linha do veículo, em que o motorista principal leva o dia). A análise traz km, média km/l e os indicadores da plataforma Gobrax: Início de Faixa Verde, Aproveitamento de Embalo, Motor Ligado Parado, Acelerando acima do Verde, Excesso de Velocidade, Piloto Automático e Pedal Crítico, cada um contra o dia anterior em que ele rodou, também com todos os veículos daquele dia juntos; nota do mês contra o mês anterior, evolução e o que melhorar; com mais de um veículo no dia, cada percentual é ponderado pela própria base, como a plataforma. A mensagem fica pronta para copiar e mandar pelo WhatsApp. Não há envio automático: com o telefone do motorista cadastrado (`telefones_motoristas`, só colaborador e admin veem), o botão WhatsApp abre a conversa com o texto pronto e copia o texto (no link, o WhatsApp Web troca os emojis por "�"); depois de enviar, a pessoa marca como enviada (ou desmarca). O robô do WhatsApp (`robo-whatsapp/`) faz o mesmo sozinho. Os telefones são cadastrados em Motoristas → Telefones. Cada marca guarda um retrato da análise (`mensagens_enviadas`), e o painel mostra os dias com mensagem e se o motorista melhorou, nos 7 dias seguintes, no ponto apontado. Motorista desligado não recebe mensagem e não pode ser marcado (409).
 - Em 25/10/2026 os 447 documentos da base do Artifact (2 clientes, 194 tratativas, diesel e 248 planilhas) foram copiados para o banco local.
 
 ## Login, sessões e perfis
 
-| Perfil | Vê clientes e dados | Pede busca | Cadastra cliente / token | Cuida de usuários |
-|---|---|---|---|---|
-| `leitor` | sim | não | não | não |
-| `colaborador` | sim | sim | não | não |
-| `admin` | sim | sim | sim | sim |
+| Perfil | Vê clientes e dados | Pede busca | Cuida de usuários |
+|---|---|---|---|
+| `leitor` | sim | não | não |
+| `colaborador` | sim | sim | não |
+| `admin` | sim | sim | sim |
 
 - A senha tem de 10 a 72 caracteres, com letras e números; no banco fica só o hash bcrypt.
 - O cookie `rg_sessao` é HttpOnly e SameSite=Strict, e vale `SESSAO_HORAS`. No banco fica só o SHA-256 do token. O perfil é relido do banco a cada pedido, então desativar a pessoa corta o acesso na hora.
@@ -116,29 +116,31 @@ Respostas: `{"ok": true, "dados": ...}` ou `{"ok": false, "erro": "..."}`. Toda 
 | `GET /api/v1/auth/eu` | logado | Quem está logado |
 | `GET /api/v1/clientes` | logado | Clientes e situação da busca (`tem_token`, nunca o token) |
 | `GET /api/v1/clientes/:id/coleta` | logado | Situação: `nunca`, `rodando`, `ok` ou `erro` |
-| `GET /api/v1/clientes/:id/registros?inicio=AAAA-MM-DD&fim=AAAA-MM-DD` | logado | Dia a dia de cada veículo |
+| `GET /api/v1/clientes/:id/registros?inicio=AAAA-MM-DD&fim=AAAA-MM-DD` | logado | Dia a dia de cada veículo (motorista desligado: o km e os litros ficam, o nome dele vem vazio) |
 | `GET /api/v1/clientes/:id/odometros` | logado | Último odômetro de cada veículo |
-| `GET /api/v1/clientes/:id/premiacoes?mes=AAAA-MM` | logado | Premiação (sem `mes`: todos) |
+| `GET /api/v1/clientes/:id/premiacoes?mes=AAAA-MM` | logado | Premiação (sem `mes`: todos), sem os motoristas desligados |
 | `GET /api/v1/clientes/:id/trajeto?placa=ABC1D23&dia=AAAA-MM-DD&de=0&ate=24` | logado | Trajeto do dia: um ponto a cada 5 min (horas de Brasília). `completo: false` = o tempo do pedido acabou; peça de novo, o que já veio fica no banco |
 | `GET /api/v1/clientes/:id/ao-vivo?placas=ABC1D23,DEF4G56&desde=AAAA-MM-DD HH:MM:SS` | logado | Onde cada placa está agora (até 150): `movimento`, `ligado` (motor ligado parado), `desligado`, `sem_sinal` ou `nao_encontrado`, com a última posição, os minutos desde ela e a velocidade; e `rastro`, os pontos de ignição ligada de cada placa desde `desde` (UTC; sem ele, desde a meia-noite de Brasília). Cache de 90 s. `completo: false` = o tempo do pedido acabou; peça de novo |
 | `GET /mapa/:z/:x/:y.png` | logado | Fundo do mapa do painel, buscado pelo servidor no OpenStreetMap com a identificação da plataforma (cache em memória) |
 | `GET /painel` | logado (senão volta para `/`) | Painel completo |
-| `GET /api/v1/painel/dados` | logado | Dados da API de cada cliente (último ano), para o painel |
+| `GET /api/v1/painel/dados` | logado | Dados da API de cada cliente (último ano), para o painel. Motorista desligado sai de `motoristas` e `premiacoes`; em `registros` (por veículo) o km e os litros ficam, só o nome dele sai |
 | `GET /api/v1/base/:colecao` | logado | Documentos da base do painel |
 | `PUT /api/v1/base/:colecao/:doc`, `POST /api/v1/base/:colecao`, `DELETE /api/v1/base/:colecao/:doc` | colaborador, admin | Grava, cria e apaga documentos da base do painel |
 | `POST /api/v1/clientes/:id/coleta` | colaborador, admin | Busca agora, em segundo plano (202; 409 se já estiver buscando) |
-| `POST /api/v1/clientes` `{nome, token}` | admin | Cadastra cliente (token opcional) |
-| `PUT /api/v1/clientes/:id/token` `{token}` | admin | Troca o token |
+| `POST /api/v1/clientes` `{nome, token}` | admin | Cadastra cliente (token opcional). Só pela API: não há tela para isso |
+| `PUT /api/v1/clientes/:id/token` `{token}` | admin | Troca o token. Só pela API: não há tela para isso |
 | `GET /api/v1/usuarios` | admin | Pessoas cadastradas |
 | `POST /api/v1/usuarios` `{nome, email, papel}` | admin | Cadastra e devolve o link de convite |
 | `POST /api/v1/usuarios/:id/convite` | admin | Novo link (o anterior deixa de valer) |
 | `PUT /api/v1/usuarios/:id` `{papel, ativo}` | admin | Troca perfil / ativa / desativa |
-| `GET /api/v1/clientes/:id/mensagens?dia=AAAA-MM-DD` | logado | Mensagem pronta de cada motorista que rodou no dia (sem `dia`: ontem) e se já foi marcada como enviada |
-| `GET /api/v1/clientes/:id/mensagens/acompanhamento?motorista=Nome` | logado | Dias com mensagem enviada ao motorista e se ele melhorou depois no ponto apontado |
-| `GET /api/v1/clientes/:id/mensagens/enviadas` | logado | Por motorista: quantas mensagens foram marcadas como enviadas, a nota do mês em cada dia e os indicadores que ele foi orientado a melhorar (aba Motoristas › Mensagens enviadas) |
-| `PUT /api/v1/clientes/:id/mensagens/enviada` `{dia, motorista}` | colaborador, admin | Marca a mensagem como enviada (guarda o retrato da análise) |
+| `GET /api/v1/clientes/:id/mensagens?dia=AAAA-MM-DD` | logado | Mensagem pronta de cada motorista que dirigiu no dia, com todos os veículos dele juntos (sem `dia`: ontem), e se já foi marcada como enviada. Sem desligados |
+| `GET /api/v1/clientes/:id/mensagens/acompanhamento?motorista=Nome` | logado | Dias com mensagem enviada ao motorista e se ele melhorou depois no ponto apontado (medido nas linhas por vínculo dele). Desligado: 409 |
+| `GET /api/v1/clientes/:id/mensagens/enviadas` | logado | Por motorista: quantas mensagens foram marcadas como enviadas, a nota do mês em cada dia e os indicadores que ele foi orientado a melhorar (aba Motoristas › Mensagens enviadas). Sem desligados |
+| `PUT /api/v1/clientes/:id/mensagens/enviada` `{dia, motorista}` | colaborador, admin | Marca a mensagem como enviada (guarda o retrato da análise). Acha o motorista na mesma análise da lista; desligado é recusado (409) |
 | `DELETE /api/v1/clientes/:id/mensagens/enviada?dia=&motorista=` | colaborador, admin | Desmarca |
-| `GET /api/v1/clientes/:id/condutores` | colaborador, admin | Motoristas que rodaram nos últimos 90 dias e os que têm telefone, com o telefone de cada um (Configurações › Telefones dos condutores) |
+| `GET /api/v1/clientes/:id/condutores` | colaborador, admin | Motoristas que rodaram nos últimos 90 dias e os que têm telefone, com o telefone de cada um (Configurações › Telefones dos condutores). Sem desligados (`desligado` vem sempre `false`) |
+| `PUT /api/v1/clientes/:id/condutores/desligado` `{motorista, desligado}` | colaborador, admin | Desliga o motorista do cliente (`false` reativa): ele sai de condutores, mensagens, enviadas, acompanhamento, premiação e dos motoristas do painel; os totais dos veículos continuam |
+| `GET /api/v1/clientes/:id/condutores/desligados` | colaborador, admin | Motoristas desligados (`motorista`, `desligado_em`), a única lista em que aparecem, para reativar |
 | `PUT /api/v1/clientes/:id/mensagens/telefone` `{motorista, telefone}` | colaborador, admin | Grava o telefone do motorista para a fila de envio (vazio apaga). O leitor recebe a lista de mensagens sem telefone |
 
 A documentação da API Gobrax (externa) está na aba **API Gobrax** do painel (`#/api`).

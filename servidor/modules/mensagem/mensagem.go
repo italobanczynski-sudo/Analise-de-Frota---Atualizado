@@ -1,7 +1,7 @@
 // Package mensagem monta, para cada motorista que rodou num dia, a análise individual pronta para mandar
 // pelo WhatsApp: km, média, início da faixa verde, embalo, motor ligado parado, piloto automático, pedal crítico
 // (cada um contra a média dos 7 dias anteriores), nota do mês contra o mês anterior, evolução e dica do dia.
-// Lê o dia a dia (diario) e a nota (premiacao); não envia nada: quem manda é a pessoa, pelo próprio WhatsApp
+// Lê o dia a dia de cada motorista no tempo do vínculo dele com cada veículo (diario, registros_motoristas) e a nota (premiacao); não envia nada: quem manda é a pessoa, pelo próprio WhatsApp
 // (o painel abre a conversa do motorista com o telefone guardado aqui), e marca a mensagem como enviada. Cada marca guarda um retrato da análise para o acompanhamento do motorista.
 package mensagem
 
@@ -35,6 +35,8 @@ type Service_I interface {
 	Desligar(ctx context.Context, clienteID int64, motorista string, usuarioID int64) error
 	// Reativar devolve o motorista desligado à fila de mensagens
 	Reativar(ctx context.Context, clienteID int64, motorista string) error
+	// Desligados lista os motoristas desligados do cliente (para reativar); NovoFiltro os tira dos demais dados
+	Desligados(ctx context.Context, clienteID int64) ([]Desligado_t, error)
 }
 
 // Deps_t são as dependências; os testes trocam cada uma por um mock
@@ -99,29 +101,28 @@ func (m *mensagem_t) Listar(ctx context.Context, clienteID int64, dia string) ([
 	return out, nil
 }
 
-// Marcar grava a mensagem como enviada com o retrato da análise. O dia de ontem é buscado de novo a cada coleta
-// (registros_diarios é substituído inteiro) e o motorista principal de um veículo pode trocar entre o GET da lista e
-// este PUT; a mensagem já foi mandada, então o motorista é procurado, em ordem: na análise do dia (a mesma da lista),
-// nas linhas por vínculo (registros_motoristas: todo motorista que dirigiu no dia, não só o principal) e nas marcas
-// já gravadas do dia (marcar de novo não falha). Só sem nada disso responde ErrMotoristaSemDia.
+// Marcar grava a mensagem como enviada com o retrato da análise. O motorista é procurado na mesma análise da lista
+// (resumos: as linhas por vínculo do motorista, juntas) e, se não estiver mais nela, nas marcas já gravadas do dia
+// (marcar de novo não falha). Só sem nada disso responde ErrMotoristaSemDia. Desligado é recusado (ErrMotoristaDesligado).
 func (m *mensagem_t) Marcar(ctx context.Context, clienteID int64, dia, motorista string, usuarioID int64) (Mensagem_t, error) {
 	chave := ChaveMotorista(motorista)
 	if dia >= utils.DiaBR(m.d.Agora()) {
 		return Mensagem_t{}, ErrDiaFuturo
 	}
-	notas, err := m.notas(ctx, clienteID, dia)
+	desligados, err := m.desligados(ctx, clienteID)
 	if err != nil {
 		return Mensagem_t{}, err
 	}
-	for _, fonte := range []func(context.Context, int64, string, string) ([]diario.Registro_t, error){m.d.Diario.Listar, m.d.Diario.ListarMotoristas} {
-		regs, err := fonte(ctx, clienteID, utils.SomarDias(dia, -DiasComparacao), dia)
-		if err != nil {
-			return Mensagem_t{}, err
-		}
-		for _, r := range MontarResumos(dia, regs, notas) {
-			if ChaveMotorista(r.Motorista) == chave {
-				return m.gravar(ctx, clienteID, dia, r, usuarioID)
-			}
+	if desligados[chave] {
+		return Mensagem_t{}, ErrMotoristaDesligado
+	}
+	res, err := m.resumos(ctx, clienteID, dia)
+	if err != nil {
+		return Mensagem_t{}, err
+	}
+	for _, r := range res {
+		if ChaveMotorista(r.Motorista) == chave {
+			return m.gravar(ctx, clienteID, dia, r, usuarioID)
 		}
 	}
 	marcadas, err := m.d.Repo.ListarDia(ctx, clienteID, dia)
@@ -168,7 +169,7 @@ func (m *mensagem_t) resumos(ctx context.Context, clienteID int64, dia string) (
 	if dia >= utils.DiaBR(m.d.Agora()) {
 		return nil, ErrDiaFuturo
 	}
-	regs, err := m.d.Diario.Listar(ctx, clienteID, utils.SomarDias(dia, -DiasComparacao), dia)
+	regs, err := m.registrosMotoristas(ctx, clienteID, utils.SomarDias(dia, -DiasComparacao), dia)
 	if err != nil {
 		return nil, err
 	}
@@ -177,6 +178,33 @@ func (m *mensagem_t) resumos(ctx context.Context, clienteID int64, dia string) (
 		return nil, err
 	}
 	return MontarResumos(dia, regs, notas), nil
+}
+
+// registrosMotoristas é a fonte das mensagens, do acompanhamento e do Marcar: o dado de cada motorista só no tempo do
+// vínculo dele com cada veículo (registros_motoristas, a mesma fonte da lista de condutores). Quem revezou um veículo
+// recebe a análise do trecho dele, e quem dirigiu mais de um veículo no dia tem tudo junto em MontarResumos.
+// Dia sem nenhuma linha por vínculo (a performance do dia não veio, ou o dia é anterior a essas linhas) usa as linhas
+// por veículo daquele dia, em que o motorista principal leva o dia do veículo, para a mensagem não sumir.
+func (m *mensagem_t) registrosMotoristas(ctx context.Context, clienteID int64, ini, fim string) ([]diario.Registro_t, error) {
+	vinc, err := m.d.Diario.ListarMotoristas(ctx, clienteID, ini, fim)
+	if err != nil {
+		return nil, err
+	}
+	comVinculo := map[string]bool{}
+	for _, r := range vinc {
+		comVinculo[r.Dia] = true
+	}
+	veic, err := m.d.Diario.Listar(ctx, clienteID, ini, fim)
+	if err != nil {
+		return nil, err
+	}
+	out := append([]diario.Registro_t{}, vinc...)
+	for _, r := range veic {
+		if !comVinculo[r.Dia] {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 // notas: Nota Gobrax do mês do dia e do mês anterior, por motorista (premiação da API)

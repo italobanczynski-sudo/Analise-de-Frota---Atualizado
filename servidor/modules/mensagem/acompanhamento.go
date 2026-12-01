@@ -27,7 +27,16 @@ func indicadorPorChave(chave string) (indicador_t, bool) {
 	return indicador_t{}, false
 }
 
+// Acompanhamento mede o ponto apontado nas mesmas linhas da mensagem (registrosMotoristas: o motorista em todos os
+// veículos que dirigiu no dia, só no tempo do vínculo dele). Desligado é recusado (ErrMotoristaDesligado).
 func (m *mensagem_t) Acompanhamento(ctx context.Context, clienteID int64, motorista string) (Acompanhamento_t, error) {
+	desligados, err := m.desligados(ctx, clienteID)
+	if err != nil {
+		return Acompanhamento_t{}, err
+	}
+	if desligados[ChaveMotorista(motorista)] {
+		return Acompanhamento_t{}, ErrMotoristaDesligado
+	}
 	todas, err := m.d.Repo.ListarMotorista(ctx, clienteID, motorista)
 	if err != nil {
 		return Acompanhamento_t{}, err
@@ -65,7 +74,7 @@ func (m *mensagem_t) Acompanhamento(ctx context.Context, clienteID int64, motori
 	}
 	var dele []diario.Registro_t
 	if ini <= fim {
-		regs, err := m.d.Diario.Listar(ctx, clienteID, ini, fim)
+		regs, err := m.registrosMotoristas(ctx, clienteID, ini, fim)
 		if err != nil {
 			return out, err
 		}

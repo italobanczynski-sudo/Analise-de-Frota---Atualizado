@@ -103,19 +103,52 @@ function varredura(rotas, longo) {
     rel.push({ r: 'motoristas · importar telefones', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/1 telefone salvo/.test(t) });
     var c = document.querySelector('.modal [data-act=tel-imp-fechar]'); if (c) c.click(); else erros.push('importar: sem botão Fechar');
   }, function () {}, function () {
-    // desligar um condutor: ganha o selo e aparece no filtro Desligados; reativar devolve
+    // desligar um condutor: sai da lista principal e vai para a seção recolhida Desligados; reativar devolve
     window.confirm = function () { return true; };
     var b = document.querySelector('[data-act=tel-desl][data-v="1"]'); if (b) b.click(); else erros.push('HARNESS sem botão Desligar');
   }, function () {}, function () {
-    var b = document.querySelector('[data-act=tel-filter][data-v=desl]'); if (b) b.click(); else erros.push('desligar: sem filtro Desligados');
-  }, function () {
-    var t = (document.getElementById('view') || {}).innerText || '';
-    var ok1 = /Desligado/.test(t) && !!document.querySelector('[data-act=tel-desl][data-v="0"]');
-    var b = document.querySelector('[data-act=tel-desl][data-v="0"]'); if (b) b.click();
-    if (!ok1) erros.push('desligar: condutor não aparece como desligado');
+    var sec = document.getElementById('tel-desligados');
+    if (!sec) { erros.push('desligar: sem a seção Desligados'); return; }
+    var ok1 = /TST0A10/.test(sec.textContent) && /Desligados \(2\)/.test(sec.textContent) && !!sec.querySelector('[data-act=tel-desl][data-v="0"]');
+    if (!ok1) erros.push('desligar: condutor não foi para a seção Desligados: ' + sec.textContent.slice(0, 160));
+    var principal = document.querySelector('#view .card > .scroll-x > table'); if (principal && /TST0A10/.test(principal.textContent)) erros.push('desligar: continua na lista principal');
+    location.hash = '#/motoristas?aba=lista';
   }, function () {}, function () {
     var t = (document.getElementById('view') || {}).innerText || '';
-    rel.push({ r: 'motoristas · desligar e reativar', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !!document.querySelector('[data-act=tel-desl][data-v="0"]') || !document.querySelector('[data-act=tel-desl][data-v="1"]') });
+    if (/Motorista TST0A10/.test(t)) erros.push('desligar: continua na lista de condutores');
+    location.hash = '#/motoristas?aba=telefones';
+  }, function () {}, function () {
+    var sec = document.getElementById('tel-desligados'); if (sec) sec.open = true;
+    var b = [].filter.call(document.querySelectorAll('#tel-desligados [data-act=tel-desl][data-v="0"]'), function (x) { return /TST0A10/.test(x.closest('tr').textContent); })[0];
+    if (b) b.click(); else erros.push('reativar: sem botão Reativar');
+  }, function () {}, function () {
+    var sec = document.getElementById('tel-desligados'), t = sec ? sec.textContent : '';
+    rel.push({ r: 'motoristas · desligar e reativar', len: 99, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: /TST0A10/.test(t) || !/Desligados \(1\)/.test(t) });
+  });
+  // desligado vindo do servidor (Motorista TST3A13) não aparece nas telas de motoristas
+  if (/^http/.test(location.protocol)) ['motoristas?aba=lista', 'motoristas?aba=premiacao', 'motoristas?aba=mensagens', 'motoristas?aba=comparativo', 'motoristas?aba=semanal', 'motoristas?aba=resumo', 'motoristas?aba=comportamento'].forEach(function (r) {
+    fila.push(function () { location.hash = '#/' + r; }, function () {}, function () {}, function () {
+      var v = document.getElementById('view'), t = v ? v.innerText : '', h = v ? v.innerHTML : '';
+      rel.push({ r: 'desligado fora · ' + r, len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: /TST3A13/.test(h) });
+    });
+  });
+  if (/^http/.test(location.protocol)) fila.push(function () {
+    var gs = document.getElementById('gs'); gs.value = 'TST3A13'; gs.dispatchEvent(new Event('input', { bubbles: true }));
+  }, function () {
+    var t = (document.getElementById('sres') || {}).innerText || '';
+    rel.push({ r: 'busca sem o desligado', len: 99, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: /TST3A13/.test(t) || !/Nada encontrado/.test(t) });
+    var gs = document.getElementById('gs'); gs.value = ''; gs.blur(); document.getElementById('sres').classList.remove('open');
+  });
+  // topo: saudação com o nome (plataforma) ou só a saudação (demonstração); atalho "/" ainda abre a busca; título com GO360
+  fila.push(function () { location.hash = '#/geral'; }, function () {}, function () {
+    var g = document.getElementById('greet'), t = g ? g.innerText.trim() : '';
+    var esp = /^http/.test(location.protocol) ? /^(Bom dia|Boa tarde|Boa noite), Pessoa( Teste)?$/ : /^(Bom dia|Boa tarde|Boa noite)$/;
+    if (document.activeElement) document.activeElement.blur();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
+    var foco = document.activeElement && document.activeElement.id === 'gs';
+    var titulo = /GO360/.test(document.title);
+    rel.push({ r: 'topo · saudação "' + t + '", atalho / ' + (foco ? 'ok' : 'falhou') + ', título "' + document.title + '"', len: 99, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !esp.test(t) || !foco || !titulo });
+    if (document.activeElement) document.activeElement.blur();
   });
   // gaveta de veículo e troca de cliente
   fila.push(function () { location.hash = '#/geral'; }, function () { location.hash = '#/frota?aba=visao'; }, function () { var t = document.querySelector('#view tr.click'); if (t) t.click(); }, function () {
@@ -167,7 +200,16 @@ function dadosServidor() {
   return [cli(1, 'Cliente Teste', 8, false), cli(4, 'Cliente Sem Performance', 5, false, true), cli(2, 'Cliente Sem Nota', 4, true), { id: 3, nome: 'Cliente Novo', registros: [], motoristas: [], odometros: [], premiacoes: [] }];
 }
 function servidor(html) {
-  const dados = dadosServidor();
+  const base = dadosServidor();
+  // desligados como o servidor Go faz hoje: saem de motoristas, premiações e de /condutores; nos registros do veículo o
+  // motorista fica vazio (km e litros mantidos). A lista deles vem de /condutores/desligados. Desligar/reativar muda o estado.
+  const desligados = new Map([['Motorista TST3A13', '2026-11-20T10:00:00Z']]);
+  const fora = (n) => desligados.has(n);
+  const dadosAtuais = () => base.map((c) => Object.assign({}, c, {
+    registros: c.registros.map((r) => fora(r.motorista) ? Object.assign({}, r, { motorista: '' }) : r),
+    motoristas: c.motoristas.filter((r) => !fora(r.motorista)), premiacoes: c.premiacoes.filter((p) => !fora(p.motorista)) }));
+  const condutores = [{ motorista: 'Motorista TST0A10', telefone: '5511999990000', dias: 3, desligado: false }, { motorista: 'Motorista TST3A13', telefone: '', dias: 2, desligado: false }];
+  let dados = dadosAtuais();
   // premissas gravadas pelo painel clássico (mesmo formato): o Cliente Teste já tem diesel próprio
   const premissas = new Map([['pr-cliente-teste', { cliente: 'Cliente Teste', preco: 6.5, valorEquip: null, qtd: null, historico: [] }]]);
   const ok = (res, d) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, dados: d })); };
@@ -188,7 +230,8 @@ function servidor(html) {
         { motorista: 'Motorista TST3A13', dia: d, km: 250, kml: 1.8, nota: 40, foco: 'motor_ocioso', foco_rotulo: 'Motor ligado parado', texto: 'Olá! Evite o motor ligado parado.', enviada: null, telefone: '' }]);
     }
     if (/^\/api\/v1\/clientes\/\d+\/mensagens\/enviada$/.test(u.pathname)) return ok(res, req.method === 'PUT' ? { enviada: new Date().toISOString() } : null);
-    if (/^\/api\/v1\/clientes\/\d+\/condutores\/desligado$/.test(u.pathname)) { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { const j = JSON.parse(b); ok(res, { motorista: j.motorista, desligado: !!j.desligado }); }); return; }
+    if (/^\/api\/v1\/clientes\/\d+\/condutores\/desligado$/.test(u.pathname)) { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { const j = JSON.parse(b); if (j.desligado) desligados.set(j.motorista, new Date().toISOString()); else desligados.delete(j.motorista); dados = dadosAtuais(); ok(res, { motorista: j.motorista, desligado: !!j.desligado }); }); return; }
+    if (/^\/api\/v1\/clientes\/\d+\/condutores\/desligados$/.test(u.pathname)) return ok(res, [...desligados.entries()].map(([motorista, em]) => ({ motorista, desligado_em: em })));
     if (/^\/api\/v1\/clientes\/\d+\/mensagens\/telefone$/.test(u.pathname)) { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => ok(res, { telefone: JSON.parse(b).telefone ? '5511988887777' : '' })); return; }
     let m = u.pathname.match(/^\/api\/v1\/clientes\/(\d+)\/(ao-vivo|mensagens\/enviadas|condutores)$/);
     if (m) {
@@ -198,7 +241,7 @@ function servidor(html) {
         return ok(res, { veiculos: placas.map((p, i) => i === 0 ? { placa: p, status: 'sem_sinal' } : { placa: p, status: ['movimento', 'ligado', 'desligado'][i % 3], lat: -23.5 - i * 0.1, lon: -46.6 - i * 0.1, min_atras: 3, velocidade: 60 }),
           rastro: { [placas[2]]: [{ data: '2026-01-01 10:00:00', lat: -23.5, lon: -46.6, status: 'movimento' }, { data: '2026-01-01 10:05:00', lat: -23.6, lon: -46.7, status: 'ligado' }] }, completo: true });
       }
-      if (m[2] === 'condutores') return ok(res, [{ motorista: 'Motorista TST0A10', telefone: '5511999990000', dias: 3 }]);
+      if (m[2] === 'condutores') return ok(res, condutores.filter((c) => !fora(c.motorista)));
       const mot = c.motoristas.filter((r) => r.motorista);
       const nomes = [...new Set(mot.map((r) => r.motorista))].slice(0, 3);
       return ok(res, nomes.map((n) => ({ motorista: n, dias_enviada: 3, indicadores: [], envios: mot.filter((r) => r.motorista === n).slice(-12, -1).filter((_, i) => i % 3 === 0)
@@ -279,9 +322,72 @@ async function calculos() {
         const P = resolvePeriod({ period: { preset: p }, compare: c });
         ok(P.len > 0 && P.clen > 0 && P.ct < P.from && P.cf <= P.ct && P.to === T0, 'período ' + p + '/' + c + ' inválido: ' + JSON.stringify(P));
         if (c === 'mes' && p !== 'month' && p !== '90d') ok(P.clen <= P.len + 3, 'mês anterior de ' + p + ' com ' + P.clen + ' dias');
-        if (c === 'mes' && p === 'month') ok(dIso(P.cf).slice(8) === '01' && P.ct === P.from - 1, 'Mês atual compara com o mês anterior inteiro');
+        if (c === 'mes' && p === 'month') ok(dIso(P.cf).slice(8) === '01' && P.ct < P.from && P.clen <= P.len, 'Mês atual compara com os mesmos dias do mês anterior');
         if (c === 'ant') ok(P.clen === P.len, 'período anterior com o mesmo tamanho');
       }));
+      // 3b) "Mês anterior" = os MESMOS DIAS um mês antes (dia limitado ao fim do mês); hoje continua dentro do período
+      const caso = (hoje, preset, de, ate, msg, per) => {
+        const P = resolvePeriod({ period: Object.assign({ preset: preset }, per || {}), compare: 'mes' }, dIdx(hoje));
+        ok(dIso(P.cf) === de && dIso(P.ct) === ate, msg + ': esperado ' + de + ' a ' + ate + ', veio ' + dIso(P.cf) + ' a ' + dIso(P.ct));
+        ok(P.ct < P.from, msg + ': comparação encosta no período');
+        if (!per) ok(P.to === dIdx(hoje), msg + ': hoje fica dentro do período');
+        ok(/^mesmos dias do mês anterior/.test(P.cmpLabel), msg + ': rótulo "' + P.cmpLabel + '"');
+      };
+      caso('2026-12-05', 'month', '2026-11-01', '2026-11-05', 'Mês atual 01/12–05/12');
+      caso('2026-12-01', 'month', '2026-11-01', '2026-11-01', 'Mês atual no dia 1');
+      caso('2026-03-31', 'month', '2026-02-01', '2026-02-28', 'Mês atual 01/03–31/03 (fevereiro de 28 dias)');
+      caso('2028-03-31', 'month', '2028-02-01', '2028-02-29', 'Mês atual 01/03–31/03 (ano bissexto)');
+      caso('2026-03-29', 'month', '2026-02-01', '2026-02-28', 'Mês atual 01/03–29/03 (passa do fim de fevereiro)');
+      caso('2026-05-31', 'month', '2026-04-01', '2026-04-30', 'Mês atual 01/05–31/05 (abril de 30 dias)');
+      caso('2026-01-15', 'month', '2025-12-01', '2025-12-15', 'Mês atual em janeiro volta para dezembro do ano anterior');
+      caso('2026-12-10', '7d', '2026-11-04', '2026-11-10', '7 dias');
+      caso('2026-03-30', '7d', '2026-02-24', '2026-02-28', '7 dias no fim de março');
+      caso('2026-12-01', 'x', '2026-10-01', '2026-10-30', 'Personalizado 01/11–30/11', { preset: 'custom', from: '2026-11-01', to: '2026-11-30' });
+      caso('2026-12-01', 'x', '2026-01-28', '2026-02-27', 'Personalizado 28/02–31/03', { preset: 'custom', from: '2026-02-28', to: '2026-03-31' });
+      const ant = resolvePeriod({ period: { preset: 'month' }, compare: 'ant' }, dIdx('2026-03-31'));
+      ok(dIso(ant.cf) === '2026-01-29' && dIso(ant.ct) === '2026-02-28', 'Período anterior de 31 dias continua igual (' + dIso(ant.cf) + ' a ' + dIso(ant.ct) + ')');
+      // 3c) saudação do topo pelo horário de Brasília
+      [['08:00', 'Bom dia'], ['14:59', 'Bom dia'], ['15:00', 'Boa tarde'], ['20:59', 'Boa tarde'], ['21:00', 'Boa noite'], ['07:59', 'Boa noite'], ['02:00', 'Boa noite']]
+        .forEach(([hz, esp]) => { const g = saudacao(new Date('2026-12-01T' + hz + ':00Z')); ok(g === esp, 'saudação às ' + hz + ' UTC: ' + g + ' (esperado ' + esp + ')'); });
+      // 3d) motorista desligado: sai das telas de motoristas e da premiação; totais da frota e do veículo não mudam
+      {
+        const regs = [], mots = [];
+        for (let n = 0; n < 20; n++) {
+          const dia = dIso(T0 - n) + 'T00:00:00Z';
+          regs.push({ dia, placa: 'DSL1A11', motorista: 'Fulano Desligado', rodou: true, km: 300, litros: 150 });
+          regs.push({ dia, placa: 'DSL2A22', motorista: 'Ciclano Ativo', rodou: true, km: 200, litros: 100 });
+          mots.push({ dia, placa: 'DSL1A11', motorista: 'Fulano Desligado', rodou: true, km: 300, litros: 150 });
+          mots.push({ dia, placa: 'DSL2A22', motorista: 'Ciclano Ativo', rodou: true, km: 200, litros: 100 });
+          if (n % 4 === 0) { regs.push({ dia, placa: 'DSL1A11', motorista: 'Beltrano Reserva', rodou: false, km: 0, litros: 0 }); mots.push({ dia, placa: 'DSL1A11', motorista: 'Beltrano Reserva', rodou: true, km: 10, litros: 5 }); }
+        }
+        const raw = { id: 990, nome: 'Teste Desligado', registros: regs, motoristas: mots, odometros: [], desligados: ['fulano  desligado'],
+          premiacoes: [{ mes: dIso(T0).slice(0, 7), motorista: 'Fulano Desligado', nota: 80, km: 100 }, { mes: dIso(T0).slice(0, 7), motorista: 'Ciclano Ativo', nota: 60, km: 100 }] };
+        const f = fleetFromServer(raw); f.byId = Object.fromEntries(f.vehicles.map((v) => [v.id, v]));
+        CLIENT_DEFS.push({ id: '990', name: 'Teste Desligado', start: dIso(T0 - 19), units: 2, unit: 100, vehicles: 2 });
+        DB.fleets['990'] = f; aplicaDesl('990'); DB.bump();
+        const D = DB.fleets['990' + DRV_SUF];
+        ok(D && D.vehicles.length === 2 && !D.vehicles.some((v) => /Fulano/.test(v.id)), 'desligado fora da lista de motoristas: ' + (D ? D.vehicles.map((v) => v.id).join(', ') : 'sem frota'));
+        ok(D && !D.recs.some((r) => /Fulano/.test(r.veh)), 'desligado fora dos registros por motorista');
+        const fm = metrics('990', ST, T0 - 19, T0);
+        perto(fm.km, 20 * 500, 'km da frota continua com o que o desligado rodou');
+        perto(fm.byVeh.DSL1A11.km, 20 * 300, 'km do veículo do desligado continua');
+        ok(f.byId.DSL1A11.driver === 'Beltrano Reserva', 'veículo do desligado mostra o próximo motorista (' + f.byId.DSL1A11.driver + ')');
+        const dm = metrics('990' + DRV_SUF, ST, T0 - 19, T0);
+        ok(!Object.keys(dm.byVeh).some((k) => /Fulano/.test(k)), 'métricas por motorista sem o desligado');
+        REAL.on = true;
+        const pr = premiacao('990', ST, dIso(T0).slice(0, 7));
+        REAL.on = false;
+        ok(pr.length === 1 && pr[0].name === 'Ciclano Ativo', 'premiação sem o desligado: ' + pr.map((x) => x.name).join(', '));
+        setDesl('990', 'Fulano Desligado', false);
+        ok(DB.fleets['990' + DRV_SUF].vehicles.some((v) => v.id === 'Fulano Desligado'), 'reativar devolve o motorista');
+        ok(f.byId.DSL1A11.driver === 'Fulano Desligado', 'reativar devolve o motorista principal do veículo');
+        perto(metrics('990', ST, T0 - 19, T0).km, 20 * 500, 'km da frota igual depois de reativar');
+        // sem desligados (servidor já filtrou): nada some
+        const raw2 = Object.assign({}, raw, { id: 991, desligados: undefined }); const f2 = fleetFromServer(raw2); f2.byId = Object.fromEntries(f2.vehicles.map((v) => [v.id, v]));
+        DB.fleets['991'] = f2; aplicaDesl('991');
+        ok(DB.fleets['991' + DRV_SUF].vehicles.length === 3, 'sem desligados a lista de motoristas fica inteira');
+        CLIENT_DEFS.pop(); ['990', '991'].forEach((k) => { delete DB.fleets[k]; delete DB.fleets[k + DRV_SUF]; }); DB.bump();
+      }
       const inv = resolvePeriod({ period: { preset: 'custom', from: dIso(T0 - 3), to: dIso(T0 - 10) }, compare: 'ant' });
       ok(inv.len === 8 && inv.from === T0 - 10, 'personalizado com datas invertidas');
       try { const vaz = resolvePeriod({ period: { preset: 'custom', from: '', to: '' }, compare: 'ant' }); ok(vaz.len === 30 && isFinite(vaz.from), 'personalizado sem datas vira 30 dias'); }

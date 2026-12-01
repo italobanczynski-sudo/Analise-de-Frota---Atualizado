@@ -2,6 +2,7 @@ package mensagem_repo
 
 import (
 	"context"
+	"time"
 
 	"analisefrota/adapters/dbPostgres"
 
@@ -10,10 +11,11 @@ import (
 
 // DesligadoRow_t é um motorista desligado do cliente (chave = nome sem diferença de maiúsculas e espaços)
 type DesligadoRow_t struct {
-	ClienteID    int64  `db:"cliente_id"`
-	Chave        string `db:"chave"`
-	Motorista    string `db:"motorista"`
-	DesligadoPor *int64 `db:"desligado_por"`
+	ClienteID    int64     `db:"cliente_id"`
+	Chave        string    `db:"chave"`
+	Motorista    string    `db:"motorista"`
+	DesligadoPor *int64    `db:"desligado_por"`
+	DesligadoEm  time.Time `db:"desligado_em"`
 }
 
 type Desligados_I interface {
@@ -49,6 +51,6 @@ func (r *Desligados_t) Reativar(ctx context.Context, clienteID int64, chave stri
 
 func (r *Desligados_t) Listar(ctx context.Context, clienteID int64) ([]DesligadoRow_t, error) {
 	rows := []DesligadoRow_t{}
-	err := r.Db.SelectContext(ctx, &rows, `SELECT cliente_id, chave, motorista, desligado_por FROM motoristas_desligados WHERE cliente_id = $1`, clienteID)
+	err := r.Db.SelectContext(ctx, &rows, `SELECT cliente_id, chave, motorista, desligado_por, desligado_em FROM motoristas_desligados WHERE cliente_id = $1 ORDER BY motorista`, clienteID)
 	return rows, err
 }

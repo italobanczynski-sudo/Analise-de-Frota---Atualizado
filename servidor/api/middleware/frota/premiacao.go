@@ -17,5 +17,9 @@ func (m Frota_t) Premiacoes(ctx context.Context) *middleware.Response_t {
 	if err != nil {
 		return middleware.RetErro(err)
 	}
-	return middleware.RetOkData(ps)
+	filtro, err := filtroDesligados(ctx, m.ClienteID)
+	if err != nil {
+		return middleware.RetErro(err)
+	}
+	return middleware.RetOkData(filtro.Premiacoes(ps))
 }

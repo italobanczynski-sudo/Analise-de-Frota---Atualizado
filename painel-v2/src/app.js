@@ -86,7 +86,7 @@ async function render(opt={}){
   if(tok!==RTOK)return;
   view.classList.toggle('noanim',!anim);view.innerHTML=html;enhance(view,anim);if(CLIENT_DEFS.length)syncHash(path);
   $$('.nav a').forEach(a=>{const on=a.dataset.r===path;a.classList.toggle('on',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});placeNav();renderTop();
-  document.title=ROUTES[path].t+' · '+(LASTC?LASTC.def.name:'')+' · Análise de frota Gobrax';
+  document.title=ROUTES[path].t+' · '+(LASTC?LASTC.def.name+' · ':'')+'GO360 · Gobrax';
   window.scrollTo(0,y);
   if(fsel){const el=$(fsel,view);if(el){el.focus();try{if(caret!=null)el.setSelectionRange(caret,caret)}catch(e){}}}
 }
@@ -126,10 +126,11 @@ function shell(){
   const nav=Object.entries(ROUTES).map(([k,r])=>`${r.g?`<div class="nav-g">${r.g}</div>`:''}<a href="#/${k}" data-r="${k}">${ico(r.i,20)}<span class="lb">${r.t}</span>${k==='frota'?'<span class="cnt" id="cnt-frota" hidden></span>':''}</a>`).join('');
   const eu=REAL.eu||{nome:'Visitante'};
   const badge=REAL.on?`<span class="demo live" title="Dados buscados pelo servidor na API Gobrax">API GOBRAX</span>`:`<span class="demo" title="Fora da plataforma: dados gerados pelo adaptador de simulação">DADOS SIMULADOS</span>`;
-  return`<div class="app" id="appRoot"><aside class="sidebar" id="sidebar"><div class="logo" aria-label="gobrax"><span class="g">go</span><span class="l">b</span><span class="l">r</span><span class="l">a</span><span class="l">x</span></div><nav class="nav" aria-label="Principal"><i class="nav-ind"></i>${nav}</nav><div class="side-foot"><button class="ctl icon" data-act="collapse" aria-label="Recolher menu" style="background:transparent;border-color:rgba(255,255,253,.2);color:#fff">${ico('menu',18)}</button></div></aside>
+  return`<div class="app" id="appRoot"><aside class="sidebar" id="sidebar"><div class="logo" aria-label="gobrax"><span class="g">go</span><span class="l">b</span><span class="l">r</span><span class="l">a</span><span class="l">x</span><span class="prod l" title="GO360">GO360</span></div><nav class="nav" aria-label="Principal"><i class="nav-ind"></i>${nav}</nav><div class="side-foot"><button class="ctl icon" data-act="collapse" aria-label="Recolher menu" style="background:transparent;border-color:rgba(255,255,253,.2);color:#fff">${ico('menu',18)}</button></div></aside>
   <div class="main"><header class="topbar" id="topbar"><button class="ctl icon menu-btn" data-act="menu" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar">${ico('menu',18)}</button>
-    <div class="search">${ico('search',18)}<input id="gs" type="search" placeholder="Buscar placa ou condutor  ( / )" autocomplete="off" aria-label="Buscar placa ou condutor"><div class="sres" id="sres"></div></div>
+    <div class="greet" id="greet" aria-live="off">${saudacaoHtml()}</div>
     <div style="flex:1"></div>${badge}
+    <div class="search">${ico('search',18)}<input id="gs" type="search" placeholder="Buscar placa ou condutor ( / )" autocomplete="off" aria-label="Buscar placa ou condutor" aria-keyshortcuts="/"><div class="sres" id="sres"></div></div>
     <div class="relative"><select class="ctl" id="clientSel" aria-label="Cliente"></select></div>
     <div class="relative"><button class="ctl" data-act="pop" data-p="period" id="periodBtn"></button><div class="pop" id="pop-period"></div></div>
     <div class="relative"><button class="ctl diesel" data-act="pop" data-p="diesel" id="dieselBtn" title="Preço do diesel usado nos cálculos"></button><div class="pop" id="pop-diesel" style="min-width:300px;max-height:70vh;overflow:auto"></div></div>
@@ -137,6 +138,18 @@ function shell(){
     <div class="relative"><button class="ctl icon" data-act="pop" data-p="bell" aria-label="Alertas" style="position:relative">${ico('bell',18)}<span class="dot" id="bellDot" hidden></span></button><div class="pop" id="pop-bell" style="min-width:400px;max-width:92vw;max-height:78vh;overflow:auto"></div></div>
     <div class="relative"><button class="avatar" data-act="pop" data-p="acct" title="${esc(eu.nome)}" aria-label="Sua conta: ${esc(eu.nome)}">${esc(initials(eu.nome))}</button><div class="pop acct" id="pop-acct"></div></div></header>
     <main class="view" id="view" tabindex="-1"></main></div></div><div id="ov"></div><div class="toasts" id="toasts" aria-live="polite"></div><div class="tt" id="tt" role="tooltip"></div>`;
+}
+/* saudação no canto esquerdo do topo, pelo horário de Brasília: 05:00–11:59 bom dia, 12:00–17:59 boa tarde, resto boa noite */
+function saudacao(d){
+  let h;try{h=+new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',hourCycle:'h23'}).format(d||new Date())}catch(e){h=(d||new Date()).getHours()}
+  if(!isFinite(h))h=(d||new Date()).getHours();
+  return h>=5&&h<12?'Bom dia':h>=12&&h<18?'Boa tarde':'Boa noite';
+}
+function saudacaoHtml(){
+  const nome=String((REAL.eu&&REAL.eu.nome)||'').replace(/\s+/g,' ').trim();const s=saudacao();
+  if(!nome)return`<span class="gs-t">${s}</span>`;
+  const pri=nome.split(' ')[0];
+  return`<span class="gs-t" title="${esc(s+', '+nome)}">${s}<span class="gs-full">, ${esc(nome)}</span><span class="gs-pri">, ${esc(pri)}</span></span>`;
 }
 function acctPop(){
   const eu=REAL.eu;const papel={admin:'Administrador',colaborador:'CS',leitor:'Leitura'};
@@ -192,7 +205,7 @@ function periodPop(){
   const from=p.from||dIso(T0-29),to=p.to||TODAY;
   return`<div class="stack"><div class="tag">Período</div><div class="chips">${pre.map(([k,l])=>`<button class="chip ${p.preset===k?'on':''}" data-act="period" data-v="${k}">${l}</button>`).join('')}<button class="chip ${p.preset==='custom'?'on':''}" data-act="period" data-v="custom">Personalizado</button></div>
   ${p.preset==='custom'?`<div class="grid g2" style="gap:8px"><div class="field"><label>De</label><input class="inp" type="date" data-chg="pfrom" value="${from}" max="${TODAY}"></div><div class="field"><label>Até</label><input class="inp" type="date" data-chg="pto" value="${to}" max="${TODAY}"></div></div>`:''}
-  <div class="tag" style="margin-top:6px">Comparar com</div>${segHtml([['mes','Mês anterior'],['ant','Período anterior']],S.compare,'compare')}</div>`;
+  <div class="tag" style="margin-top:6px">Comparar com</div>${segHtml([['mes','Mês anterior'],['ant','Período anterior']],S.compare,'compare')}<div class="xs muted" style="margin-top:6px">${S.compare==='mes'?'Os mesmos dias do mês anterior':'A mesma quantidade de dias logo antes'}${LASTC?' ('+fmt.dm(dIso(LASTC.P.cf))+' a '+fmt.dm(dIso(LASTC.P.ct))+')':''}.</div></div>`;
 }
 
 /* ---------- utilidades de ação ---------- */
@@ -272,8 +285,14 @@ const ACT={
     el.disabled=true;const def=CLIENT_DEFS.find(d=>d.id===cid);
     try{await srv('/api/v1/clientes/'+def.srvId+'/condutores/desligado','PUT',{motorista:c.motorista,desligado:desl});c.desligado=desl;
       for(const key in MSGD)if(key.startsWith(cid+'|'))delete MSGD[key];/* a fila do dia volta do servidor já sem ele */
-      if(!desl&&S.u.telF==='desl'&&!x.lista.some(m=>m.desligado))S.u.telF='all';
-      toast(c.motorista+(desl?' desligado: não recebe mais mensagens.':' reativado.'));go()}
+      /* sai (ou volta) das telas de motoristas na hora; os totais da frota não mudam */
+      if(desl&&!c.desligado_em)c.desligado_em=new Date().toISOString();
+      setDesl(cid,c.motorista,desl);if(desl&&S.u.drvSel&&nkey(S.u.drvSel)===nkey(c.motorista))S.u.drvSel=null;
+      const sec=$('#tel-desligados');S.u.telDeslOpen=!desl||!!(sec&&sec.open);
+      toast(c.motorista+(desl?' desligado: sai das telas de motoristas e não recebe mais mensagens.':' reativado.'));go();
+      /* o servidor tira (ou devolve) o motorista de /painel/dados e das listas: busca de novo */
+      try{await recarregaDados(cid);const l=await buscaCondutores(cid);CONDS[cid]={lista:l};aplicaDesl(cid);DB.bump()}catch(e){}
+      if(S.client===cid)go()}
     catch(e){el.disabled=false;toast(e.message)}},
   'tel-imp':()=>{for(const k in TEL_IMP)delete TEL_IMP[k];TEL_IMP.cid=S.client;openModal(telImpHtml())},
   'tel-imp-ler':()=>{const t=$('#tel-imp-txt');TEL_IMP.texto=t?t.value:'';const x=CONDS[TEL_IMP.cid];
@@ -355,6 +374,10 @@ function bind(){
   document.addEventListener('mouseleave',()=>tt.classList.remove('on'));
   window.addEventListener('resize',()=>{placeNav();placeTabs()});
   window.addEventListener('scroll',()=>$('#topbar').classList.toggle('scrolled',scrollY>8),{passive:true});
+  /* saudação muda na virada do horário (página aberta muito tempo) */
+  setInterval(()=>{const g=$('#greet');if(g){const h=saudacaoHtml();if(g.innerHTML!==h)g.innerHTML=h}},60000);
+  /* seção recolhida "Desligados" (Telefones): lembra se está aberta entre redesenhos */
+  document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='tel-desligados')S.u.telDeslOpen=e.target.open},true);
   /* posição ao vivo: atualiza a cada 2 minutos com a aba visível */
   setInterval(()=>{if(REAL.on&&!document.hidden&&LASTC)loadExtras(LASTC.cid)},120000);
 }

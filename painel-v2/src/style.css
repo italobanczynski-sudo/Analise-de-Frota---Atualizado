@@ -38,6 +38,8 @@ input,select,textarea{font:inherit;color:inherit}
 .logo{display:flex;align-items:baseline;padding:0 12px 22px;font-weight:700;font-size:28px;letter-spacing:-.03em;line-height:1;user-select:none}
 .logo .g{color:var(--amarelo);display:inline-block;animation:goPop .9s var(--spring) both}
 .logo .l{display:inline-block;animation:letterIn .6s var(--ease) both}
+/* nome do produto ao lado da marca */
+.logo .prod{margin-left:10px;font-size:12px;font-weight:800;letter-spacing:.08em;color:var(--preto,#2b2b2b);background:var(--amarelo);border-radius:6px;padding:3px 6px;align-self:center;animation-delay:.55s}
 .logo .l:nth-child(2){animation-delay:.25s}.logo .l:nth-child(3){animation-delay:.32s}.logo .l:nth-child(4){animation-delay:.39s}.logo .l:nth-child(5){animation-delay:.46s}
 @keyframes goPop{0%{transform:scale(.2) rotate(-14deg);opacity:0}55%{transform:scale(1.22) rotate(3deg);opacity:1}100%{transform:scale(1) rotate(0)}}
 @keyframes letterIn{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
@@ -53,7 +55,19 @@ input,select,textarea{font:inherit;color:inherit}
 .main{flex:1;min-width:0;display:flex;flex-direction:column}
 .topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:12px 32px;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid transparent;transition:border-color .2s}
 .topbar.scrolled{border-bottom-color:var(--line)}
-.search{position:relative;flex:1 1 280px;max-width:420px}
+.search{position:relative;flex:0 1 240px;max-width:320px;min-width:44px;transition:flex-basis .25s var(--ease,ease)}
+.search:focus-within{flex-basis:320px}
+/* saudação no canto esquerdo do topo; encolhe com reticências antes de empurrar o resto */
+.greet{min-width:0;flex:0 0 auto;font-size:18px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.greet .gs-t{display:block;overflow:hidden;text-overflow:ellipsis}
+.greet .gs-pri{display:none}
+@media (max-width:1200px){.greet{flex:0 1 auto}.greet .gs-full{display:none}.greet .gs-pri{display:inline}}
+/* celular e tablet: a saudação ocupa a primeira linha, ao lado do botão de menu */
+@media (max-width:900px){.greet{font-size:16px;flex:1 1 calc(100% - 64px)}}
+@media (max-width:380px){.greet{font-size:15px}}
+/* seção recolhida de condutores desligados (Telefones) */
+.desl-sec{margin-top:16px;border:1px dashed var(--line);border-radius:var(--r2);padding:10px 14px}
+.desl-sec summary{cursor:pointer;list-style-position:inside}
 .search input{width:100%;height:40px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:0 16px 0 42px;transition:box-shadow .2s,border-color .2s}
 .search svg{position:absolute;left:14px;top:10px;color:var(--muted)}
 .search input:focus{outline:none;border-color:var(--laranja);box-shadow:var(--ring)}

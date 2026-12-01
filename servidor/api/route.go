@@ -80,6 +80,8 @@ func GetRoutes(r *gin.Engine) {
 	colab.GET("/clientes/:id/condutores", ctmensagem.Condutores)
 	// condutor desligado: sai da fila de mensagens e do robô (desligado=false reativa)
 	colab.PUT("/clientes/:id/condutores/desligado", ctmensagem.Desligado)
+	// lista dos desligados (eles saem de condutores, mensagens, premiação e dos motoristas do painel), para reativar
+	colab.GET("/clientes/:id/condutores/desligados", ctmensagem.Desligados)
 	// base do painel: o leitor só lê (como o Leitor do Artifact); colaborador e admin gravam
 	colab.PUT("/base/:colecao/:doc", ctbase.Gravar)
 	colab.POST("/base/:colecao", ctbase.Criar)

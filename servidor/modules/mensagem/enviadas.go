@@ -18,9 +18,13 @@ func rotuloIndicador(chave string) string {
 }
 
 // Enviadas junta as mensagens marcadas como enviadas por motorista. Em cada dia, os indicadores a melhorar são o
-// ponto da dica e os que pioraram contra o dia anterior; cada um conta uma vez por dia.
+// ponto da dica e os que pioraram contra o dia anterior; cada um conta uma vez por dia. Desligado não entra.
 func (m *mensagem_t) Enviadas(ctx context.Context, clienteID int64) ([]Enviadas_t, error) {
 	rows, err := m.d.Repo.ListarCliente(ctx, clienteID)
+	if err != nil {
+		return nil, err
+	}
+	desligados, err := m.desligados(ctx, clienteID)
 	if err != nil {
 		return nil, err
 	}
@@ -29,6 +33,9 @@ func (m *mensagem_t) Enviadas(ctx context.Context, clienteID int64) ([]Enviadas_
 	diaVisto := map[string]bool{}
 	for _, e := range rows {
 		k := ChaveMotorista(e.Motorista)
+		if desligados[k] {
+			continue
+		}
 		// o mesmo motorista marcado duas vezes no dia com o nome escrito de jeitos diferentes conta uma vez só
 		if diaVisto[k+"|"+e.Dia] {
 			continue

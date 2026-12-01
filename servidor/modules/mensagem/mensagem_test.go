@@ -265,6 +265,7 @@ func (s *MensagemSuite) TestVariaveisSemQuebraDeLinha() {
 // ---------- mensagens do dia ----------
 
 func (s *MensagemSuite) TestListarTrazOTextoProntoEANotaDaPremiacao() {
+	s.semVinculos()
 	s.diario.On("Listar", s.ctx, int64(1), "2026-10-19", "2026-10-26").Return([]diario.Registro_t{reg("ANA LIMA", "2026-10-26", 80, 5)}, nil)
 	s.premiacao.On("Listar", s.ctx, int64(1), "2026-10").Return([]premiacao.Premiacao_t{{Motorista: "Ana Lima", Nota: f(87.5)}}, nil)
 	s.premiacao.On("Listar", s.ctx, int64(1), "2026-09").Return([]premiacao.Premiacao_t{{Motorista: "ANA LIMA", Nota: f(84)}}, nil)
@@ -288,6 +289,7 @@ func (s *MensagemSuite) semNotas() {
 func (s *MensagemSuite) TestMarcarGuardaORetratoDaAnalise() {
 	s.semNotas()
 	ontem := reg("ANA", "2026-10-26", 75, 20) // motor ligado parado foi de 8 para 20: é o ponto apontado
+	s.semVinculos()
 	s.diario.On("Listar", s.ctx, int64(1), "2026-10-19", "2026-10-26").Return([]diario.Registro_t{reg("ANA", "2026-10-25", 70, 8), ontem}, nil)
 	var gravado mensagem_repo.EnviadaRow_t
 	s.repo.On("Marcar", s.ctx, mock.Anything).Run(func(a mock.Arguments) { gravado = a.Get(1).(mensagem_repo.EnviadaRow_t) }).Return(nil)
@@ -310,9 +312,10 @@ func (s *MensagemSuite) TestMarcarGuardaORetratoDaAnalise() {
 }
 
 // Reproduz o robô (30/11, Xtsul): o GET listou o motorista, a coleta buscou o dia de novo e o motorista principal do
-// veículo trocou; o PUT seguinte respondia "este motorista não rodou neste dia". Agora acha o motorista nas linhas
-// por vínculo (registros_motoristas) e grava a marca.
-func (s *MensagemSuite) TestMarcarDepoisDeAColetaTrocarOMotoristaPrincipal() {
+// veículo trocou; o PUT seguinte respondia "este motorista não rodou neste dia". Agora a lista e a marcação vêm das
+// linhas por vínculo (registros_motoristas): quem revezou o veículo também recebe, e o motorista principal da linha
+// por veículo não importa mais.
+func (s *MensagemSuite) TestQuemRevezouRecebeEMarcarNaoDependeDoMotoristaPrincipal() {
 	s.semNotas()
 	s.repo.On("ListarDia", s.ctx, int64(1), "2026-10-26").Return([]mensagem_repo.EnviadaRow_t{}, nil)
 	s.tel.On("Listar", s.ctx, int64(1)).Return(map[string]string{}, nil)
@@ -322,20 +325,27 @@ func (s *MensagemSuite) TestMarcarDepoisDeAColetaTrocarOMotoristaPrincipal() {
 	depois.Motorista = "OUTRO MOTORISTA" // a busca seguinte deu o veículo para o outro condutor
 	s.diario.On("Listar", s.ctx, int64(1), "2026-10-19", "2026-10-26").Return([]diario.Registro_t{antes}, nil).Once()
 	s.diario.On("Listar", s.ctx, int64(1), "2026-10-19", "2026-10-26").Return([]diario.Registro_t{depois}, nil)
-	s.diario.On("ListarMotoristas", s.ctx, int64(1), "2026-10-19", "2026-10-26").Return([]diario.Registro_t{
-		reg("NATAN DA SILVA DUTRA", "2026-10-26", 72, 6), reg("OUTRO MOTORISTA", "2026-10-26", 70, 6)}, nil)
+	natan, outro := reg("NATAN DA SILVA DUTRA", "2026-10-26", 72, 6), reg("OUTRO MOTORISTA", "2026-10-26", 70, 6)
+	natan.Km, outro.Km = f(300), f(200)
+	s.diario.On("ListarMotoristas", s.ctx, int64(1), "2026-10-19", "2026-10-26").Return([]diario.Registro_t{natan, outro}, nil)
 	var gravado mensagem_repo.EnviadaRow_t
 	s.repo.On("Marcar", s.ctx, mock.Anything).Run(func(a mock.Arguments) { gravado = a.Get(1).(mensagem_repo.EnviadaRow_t) }).Return(nil)
 
 	lista, err := s.svc.Listar(s.ctx, 1, "2026-10-26")
 	s.Require().NoError(err)
-	s.Require().Len(lista, 1)
+	s.Require().Len(lista, 2, "os dois que dirigiram o veículo recebem")
+	s.Equal("NATAN DA SILVA DUTRA", lista[0].Motorista)
+	s.Equal(300.0, *lista[0].Km, "só o trecho dele, não o dia inteiro do veículo")
+	s.Equal("OUTRO MOTORISTA", lista[1].Motorista)
+	s.Equal(200.0, *lista[1].Km)
 
-	m, err := s.svc.Marcar(s.ctx, 1, "2026-10-26", lista[0].Motorista, 9)
-
-	s.Require().NoError(err, "o que a lista mostrou tem de poder ser marcado")
-	s.NotNil(m.Enviada)
-	s.Equal("NATAN DA SILVA DUTRA", gravado.Motorista)
+	for _, l := range lista {
+		m, err := s.svc.Marcar(s.ctx, 1, "2026-10-26", l.Motorista, 9)
+		s.Require().NoError(err, "o que a lista mostrou tem de poder ser marcado")
+		s.NotNil(m.Enviada)
+		s.Equal(l.Motorista, gravado.Motorista)
+		s.Equal(l.Texto, m.Texto, "a marca guarda a mesma análise da lista")
+	}
 }
 
 // marcar de novo (o robô ou o painel repetindo o PUT) não falha mesmo se o dia mudou e o motorista sumiu da análise
@@ -404,6 +414,7 @@ func (s *MensagemSuite) TestEnviadasContaOMesmoDiaUmaVez() {
 
 func (s *MensagemSuite) TestListarMostraQuemJaFoiEnviado() {
 	s.semNotas()
+	s.semVinculos()
 	s.diario.On("Listar", s.ctx, int64(1), mock.Anything, mock.Anything).Return([]diario.Registro_t{reg("ANA", "2026-10-26", 75, 5), reg("BETO", "2026-10-26", 75, 5)}, nil)
 	s.repo.On("ListarDia", s.ctx, int64(1), "2026-10-26").Return([]mensagem_repo.EnviadaRow_t{{Motorista: "ANA", MarcadoEm: time.Now()}}, nil)
 	s.tel.On("Listar", s.ctx, int64(1)).Return(map[string]string{"ANA": "5511900000000"}, nil)
@@ -495,6 +506,7 @@ func (s *MensagemSuite) TestAcompanhamentoMedeOPontoApontadoNosDiasSeguintes() {
 		{Motorista: "ANA", Dia: "2026-10-26", Foco: "motor_ocioso", FocoValor: f(15), FocoMedia: f(9)},
 		{Motorista: "ANA", Dia: "2026-10-05", Foco: ""},
 	}, nil)
+	s.semVinculos()
 	s.diario.On("Listar", s.ctx, int64(1), "2026-10-05", "2026-10-26").Return([]diario.Registro_t{
 		reg("ANA", "2026-10-11", 70, 9), reg("ANA", "2026-10-12", 70, 11), // depois de 10/10: motor parado caiu para 10 → melhorou
 		reg("ANA", "2026-10-21", 59.5, 5), reg("BETO", "2026-10-21", 90, 5), // depois de 20/10: faixa verde ficou igual → não melhorou
@@ -580,6 +592,7 @@ func (s *MensagemSuite) comDesligados(l []mensagem_repo.DesligadoRow_t) *Desliga
 func (s *MensagemSuite) TestListarDeixaDeForaQuemFoiDesligado() {
 	s.semNotas()
 	s.comDesligados([]mensagem_repo.DesligadoRow_t{{Chave: "BETO SOUZA", Motorista: "Beto Souza"}})
+	s.semVinculos()
 	s.diario.On("Listar", s.ctx, int64(1), mock.Anything, mock.Anything).Return([]diario.Registro_t{reg("ANA", "2026-10-26", 75, 5), reg("beto  souza", "2026-10-26", 75, 5)}, nil)
 	s.repo.On("ListarDia", s.ctx, int64(1), "2026-10-26").Return([]mensagem_repo.EnviadaRow_t{}, nil)
 	s.tel.On("Listar", s.ctx, int64(1)).Return(map[string]string{"BETO SOUZA": "5511900000000"}, nil)
@@ -591,19 +604,123 @@ func (s *MensagemSuite) TestListarDeixaDeForaQuemFoiDesligado() {
 	s.Equal("ANA", m[0].Motorista)
 }
 
-func (s *MensagemSuite) TestCondutoresMarcaODesligado() {
-	s.comDesligados([]mensagem_repo.DesligadoRow_t{{Chave: "ANA LIMA", Motorista: "Ana Lima"}, {Chave: "ZECA", Motorista: "Zeca"}})
-	s.diario.On("Listar", s.ctx, int64(1), mock.Anything, mock.Anything).Return([]diario.Registro_t{reg("ANA LIMA", "2026-10-25", 70, 5)}, nil)
-	s.diario.On("ListarMotoristas", s.ctx, int64(1), mock.Anything, mock.Anything).Return([]diario.Registro_t{}, nil)
-	s.tel.On("Linhas", s.ctx, int64(1)).Return([]mensagem_repo.TelefoneRow_t{}, nil)
+// desligado sai da lista de condutores (mesmo com telefone); a lista dele, para reativar, é Desligados
+func (s *MensagemSuite) TestCondutoresDeixaDeForaODesligado() {
+	quando := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	s.comDesligados([]mensagem_repo.DesligadoRow_t{{Chave: "ANA LIMA", Motorista: "Ana Lima", DesligadoEm: quando}, {Chave: "ZECA", Motorista: "Zeca"}})
+	s.diario.On("Listar", s.ctx, int64(1), mock.Anything, mock.Anything).Return([]diario.Registro_t{reg("ANA LIMA", "2026-10-25", 70, 5), reg("BETO", "2026-10-25", 70, 5)}, nil)
+	s.diario.On("ListarMotoristas", s.ctx, int64(1), mock.Anything, mock.Anything).Return([]diario.Registro_t{reg("ana  lima", "2026-10-26", 70, 5)}, nil)
+	s.tel.On("Linhas", s.ctx, int64(1)).Return([]mensagem_repo.TelefoneRow_t{{Chave: "ZECA", Motorista: "Zeca", Telefone: "5511900000009"}}, nil)
 
 	c, err := s.svc.Condutores(s.ctx, 1)
 
 	s.Require().NoError(err)
-	s.Require().Len(c, 2, "o desligado que não rodou também aparece, para poder reativar")
-	s.True(c[0].Desligado)
-	s.Equal("2026-10-25", c[0].UltimoDia)
-	s.Equal(mensagem.Condutor_t{Motorista: "Zeca", Desligado: true}, c[1])
+	s.Equal([]mensagem.Condutor_t{{Motorista: "BETO", UltimoDia: "2026-10-25", Dias: 1}}, c)
+
+	d, err := s.svc.Desligados(s.ctx, 1)
+	s.Require().NoError(err)
+	s.Equal([]mensagem.Desligado_t{{Motorista: "Ana Lima", DesligadoEm: quando}, {Motorista: "Zeca"}}, d)
+}
+
+func (s *MensagemSuite) semVinculos() {
+	s.diario.On("ListarMotoristas", s.ctx, mock.Anything, mock.Anything, mock.Anything).Return([]diario.Registro_t{}, nil)
+}
+
+// vinc é o trecho de um motorista num veículo (linha de registros_motoristas)
+func vinc(mot, placa, dia string, km, litros, horas, inicioFV float64) diario.Registro_t {
+	r := reg(mot, dia, inicioFV, 5)
+	r.Placa, r.Km, r.Litros, r.Horas, r.HorasMotor, r.HorasPedal = placa, f(km), f(litros), f(horas), f(horas), f(horas)
+	return r
+}
+
+// motorista que dirigiu dois veículos no dia: uma mensagem só, com km, litros e horas somados e os percentuais
+// ponderados pela base; o dia anterior dele também junta os veículos daquele dia
+func (s *MensagemSuite) TestMotoristaEmDoisVeiculosRecebeUmaMensagemComTudoJunto() {
+	s.semNotas()
+	s.repo.On("ListarDia", s.ctx, int64(1), "2026-10-26").Return([]mensagem_repo.EnviadaRow_t{}, nil)
+	s.tel.On("Listar", s.ctx, int64(1)).Return(map[string]string{"ANA": "5511900000001"}, nil)
+	// a linha por veículo dá o dia inteiro do AAA para o Beto (principal) e do BBB para a Ana: não pode ser usada
+	s.diario.On("Listar", s.ctx, int64(1), "2026-10-19", "2026-10-26").Return([]diario.Registro_t{
+		vinc("BETO", "AAA1111", "2026-10-26", 600, 250, 12, 60), vinc("ANA", "BBB2222", "2026-10-26", 400, 160, 8, 80)}, nil)
+	s.diario.On("ListarMotoristas", s.ctx, int64(1), "2026-10-19", "2026-10-26").Return([]diario.Registro_t{
+		vinc("ANA", "AAA1111", "2026-10-25", 100, 50, 2, 50), vinc("Ana ", "BBB2222", "2026-10-25", 100, 50, 6, 70), // dia anterior: 62,5% e 2 km/l
+		vinc("BETO", "AAA1111", "2026-10-26", 450, 200, 9, 60), vinc("ANA", "AAA1111", "2026-10-26", 150, 50, 3, 90), // Ana revezou o AAA
+		vinc("ANA", "BBB2222", "2026-10-26", 400, 160, 8, 80),
+	}, nil)
+
+	l, err := s.svc.Listar(s.ctx, 1, "2026-10-26")
+
+	s.Require().NoError(err)
+	s.Require().Len(l, 2)
+	ana := l[0]
+	s.Equal("ANA", ana.Motorista)
+	s.Equal(550.0, *ana.Km, "150 km no AAA + 400 km no BBB")
+	s.Equal(2.62, *ana.Kml, "550 km ÷ 210 L")
+	s.Equal("82,7%", ana.Variaveis["6"][:5], "início da faixa verde pelas horas: (90×3 + 80×8) ÷ 11")
+	s.Equal("2026-10-25", ana.DiaAnterior)
+	s.Equal("2,62 km/l ✅ melhorou 0,62 km/l", ana.Variaveis["5"], "contra 200 km ÷ 100 L do dia anterior, também juntos")
+	s.Contains(ana.Variaveis["6"], "melhorou 17,7 pts", "contra (50×2 + 70×6) ÷ 8 = 65,0")
+	s.Equal("5511900000001", ana.Telefone)
+	s.Equal("BETO", l[1].Motorista)
+	s.Equal(450.0, *l[1].Km, "só o trecho dele no AAA")
+}
+
+// dia sem nenhuma linha por vínculo (a performance não veio): usa a linha por veículo daquele dia para não sumir a mensagem
+func (s *MensagemSuite) TestDiaSemVinculosUsaALinhaDoVeiculo() {
+	s.semNotas()
+	s.repo.On("ListarDia", s.ctx, int64(1), "2026-10-26").Return([]mensagem_repo.EnviadaRow_t{}, nil)
+	s.tel.On("Listar", s.ctx, int64(1)).Return(map[string]string{}, nil)
+	s.diario.On("Listar", s.ctx, int64(1), "2026-10-19", "2026-10-26").Return([]diario.Registro_t{
+		reg("ANA", "2026-10-25", 70, 5), reg("ANA", "2026-10-26", 80, 5)}, nil)
+	s.diario.On("ListarMotoristas", s.ctx, int64(1), "2026-10-19", "2026-10-26").Return([]diario.Registro_t{
+		vinc("ANA", "AAA1111", "2026-10-26", 100, 40, 2, 90)}, nil) // 26/10 tem vínculos; 25/10 não
+
+	l, err := s.svc.Listar(s.ctx, 1, "2026-10-26")
+
+	s.Require().NoError(err)
+	s.Require().Len(l, 1)
+	s.Equal(100.0, *l[0].Km, "26/10 vem do vínculo, não da linha do veículo")
+	s.Equal("2026-10-25", l[0].DiaAnterior, "25/10 vem da linha do veículo")
+}
+
+// desligado: Marcar é recusado com erro claro, e ele sai das mensagens enviadas e do acompanhamento
+func (s *MensagemSuite) TestDesligadoNaoPodeSerMarcadoNemApareceNasEnviadas() {
+	s.comDesligados([]mensagem_repo.DesligadoRow_t{{Chave: "BETO SOUZA", Motorista: "Beto Souza"}})
+
+	_, err := s.svc.Marcar(s.ctx, 1, "2026-10-26", "beto  souza", 9)
+	s.ErrorIs(err, mensagem.ErrMotoristaDesligado)
+	s.Contains(err.Error(), "desligado")
+	s.repo.AssertNotCalled(s.T(), "Marcar", mock.Anything, mock.Anything)
+
+	_, err = s.svc.Acompanhamento(s.ctx, 1, "Beto Souza")
+	s.ErrorIs(err, mensagem.ErrMotoristaDesligado)
+
+	s.repo.On("ListarCliente", s.ctx, int64(1)).Return([]mensagem_repo.EnviadaRow_t{
+		{Motorista: "ANA", Dia: "2026-10-26", Foco: "embalo"}, {Motorista: "BETO SOUZA", Dia: "2026-10-26", Foco: "embalo"}}, nil)
+	e, err := s.svc.Enviadas(s.ctx, 1)
+	s.Require().NoError(err)
+	s.Require().Len(e, 1)
+	s.Equal("ANA", e[0].Motorista)
+}
+
+// o filtro do painel: o motorista desligado some dos motoristas e da premiação; o veículo fica com tudo o que rodou
+func TestFiltroDesligadosMantemOTotalDoVeiculo(t *testing.T) {
+	fl := mensagem.NovoFiltro([]mensagem.Desligado_t{{Motorista: "Beto  Souza"}})
+	veic := fl.Veiculos([]diario.Registro_t{reg("BETO SOUZA", "2026-10-26", 70, 5), reg("ANA", "2026-10-26", 70, 5)})
+	if len(veic) != 2 || veic[0].Motorista != "" || *veic[0].Km != 500 || veic[1].Motorista != "ANA" {
+		t.Errorf("linhas por veículo: %+v", veic)
+	}
+	mot := fl.Motoristas([]diario.Registro_t{reg("beto souza", "2026-10-26", 70, 5), reg("ANA", "2026-10-26", 70, 5)})
+	if len(mot) != 1 || mot[0].Motorista != "ANA" {
+		t.Errorf("linhas por vínculo: %+v", mot)
+	}
+	prem := fl.Premiacoes([]premiacao.Premiacao_t{{Motorista: "BETO SOUZA"}, {Motorista: "Ana"}})
+	if len(prem) != 1 || prem[0].Motorista != "Ana" {
+		t.Errorf("premiação: %+v", prem)
+	}
+	if len(mensagem.NovoFiltro(nil).Motoristas(mot)) != 1 {
+		t.Error("sem desligados, nada sai")
+	}
 }
 
 func (s *MensagemSuite) TestDesligarEReativarPeloNome() {

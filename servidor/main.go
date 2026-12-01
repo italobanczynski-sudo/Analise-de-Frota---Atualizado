@@ -1,4 +1,4 @@
-// Servidor do painel Análise de Frota: busca os dados da API Gobrax, guarda no Postgres e os entrega pela API HTTP.
+// Servidor do painel GO360 (Gobrax): busca os dados da API Gobrax, guarda no Postgres e os entrega pela API HTTP.
 package main
 
 import (

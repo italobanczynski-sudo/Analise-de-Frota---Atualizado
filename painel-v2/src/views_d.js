@@ -2,7 +2,7 @@
    TELAS COM GRÁFICOS · Motoristas (resumo, comportamento, comparativo,
    semanal, painel do condutor, mensagens) e Plano de ação
    ===================================================================== */
-const spanCmp=C=>`${C.P.label} · comparado a ${C.P.cmpLabel}`;
+const spanCmp=C=>`${C.P.label} · comparado com ${C.P.cmpArt}`;
 
 /* ---------- Evolução da frota/condutor por granularidade ---------- */
 function evoBlock(C,id){
@@ -115,7 +115,7 @@ function drvDash(C,id){
   /* leitura automática */
   const reads=[];
   if(gl)reads.push({ok:gl.money>=0,t:gl.money>=0?`Economizou <b>${fmt.brl(gl.money)}</b> em diesel (${fmt.n(gl.liters,0)} L) ${esc(C.ec.b.rotulo)}.`:`Gastou <b>${fmt.brl(Math.abs(gl.money))} a mais</b> em diesel (${fmt.n(Math.abs(gl.liters),0)} L) ${esc(C.ec.b.rotulo)}.`});
-  if(gp)reads.push({ok:gp.money>=0,t:`Vs. período anterior (${esc(C.P.cmpLabel)}): ${gp.money>=0?'gastou':'gastou a mais'} <b>${fmt.brl(Math.abs(gp.money))}</b> ${gp.money>=0?'a menos ':''}em diesel nos mesmos km.`});
+  if(gp)reads.push({ok:gp.money>=0,t:`Vs. ${esc(C.P.cmpLabel)}: ${gp.money>=0?'gastou':'gastou a mais'} <b>${fmt.brl(Math.abs(gp.money))}</b> ${gp.money>=0?'a menos ':''}em diesel nos mesmos km.`});
   const sc=IND.filter(i=>['br100','green','idle','score','kmpl'].includes(i.k)).map(i=>({i,v:i.get(c),f:i.get(C.cur)})).filter(x=>x.v!=null&&x.f);
   let best=null,worst=null;sc.forEach(x=>{const q=x.i.up?x.v/x.f:x.f/(x.v||1e-9);if(!best||q>best.q)best={...x,q};if(!worst||q<worst.q)worst={...x,q}});
   if(best&&best.q>1.03)reads.push({ok:true,t:`Ponto forte: <b>${esc(best.i.l)}</b> em ${fInd(best.i,best.v)}, melhor que ${fInd(best.i,best.f)} da frota.`});
@@ -144,7 +144,7 @@ function drvIndTable(C,id){
   IND.forEach(i=>{if(i.g!==g){g=i.g;h+=`<tr class="grp"><td colspan="6">${esc(g)}</td></tr>`}
     const a=i.get(c),b=p?i.get(p):null,f=i.get(C.cur);const r=indRes(i,c,p);
     h+=`<tr><td><b>${esc(i.l)}</b><div class="xs muted">${esc(i.s)}</div></td><td class="r num b">${fInd(i,a)}</td><td class="r num muted">${fInd(i,b)}</td><td class="r">${r.ch!=null?dl(r.ch,i.up===true,1):'<span class="muted">—</span>'}</td><td class="r"><span class="badge ${r.cls}">${r.label}</span></td><td class="r num muted">${fInd(i,f)}</td></tr>`});
-  return`<div class="card sec rise">${cardH('Todos os indicadores',`${C.P.label} comparado a ${C.P.cmpLabel}`,`<button class="btn ghost sm" data-act="ind-csv" data-id="${esc(id)}">${ico('download',14)} Exportar CSV</button>`)}<div class="scroll-x"><table class="tbl"><thead><tr><th>Indicador</th><th class="r">Período analisado</th><th class="r">Comparação</th><th class="r">Variação</th><th class="r">Resultado</th><th class="r">Média da frota</th></tr></thead><tbody>${h}</tbody></table></div></div>`;
+  return`<div class="card sec rise">${cardH('Todos os indicadores',`${C.P.label} comparado com ${C.P.cmpArt}`,`<button class="btn ghost sm" data-act="ind-csv" data-id="${esc(id)}">${ico('download',14)} Exportar CSV</button>`)}<div class="scroll-x"><table class="tbl"><thead><tr><th>Indicador</th><th class="r">Período analisado</th><th class="r">Comparação</th><th class="r">Variação</th><th class="r">Resultado</th><th class="r">Média da frota</th></tr></thead><tbody>${h}</tbody></table></div></div>`;
 }
 
 /* ---------- PLANO DE AÇÃO ---------- */
@@ -187,7 +187,7 @@ function ovExtra(C){
   const hl=C.hl,R=ST.rules;
   const sinais=(hl.signals||[]).map(s=>`<li><b>${esc(s.label)}</b>: ${s.risk!=null?`peso ${fmt.n(s.share,0)}% · risco ${fmt.n(s.risk,0)}`:'sem dado, fora da conta'}</li>`).join('');
   const ajuda=`<div style="position:absolute;top:14px;right:14px;z-index:3;text-align:left">${infoDot('Como funciona a saúde do cliente',`<p style="margin:6px 0">É um índice de risco de 0 a 100: quanto <b>menor</b>, mais saudável. Cada sinal abaixo vira um risco de 0 a 100, comparando o período atual com o anterior, e o índice é a média ponderada desses riscos.</p><ul style="margin:4px 0 6px 16px;padding:0">${sinais}</ul><p style="margin:6px 0">Pesos padrão: uso da frota ${R.wUso}, engajamento ${R.wEng}, Nota Gobrax ${R.wNota}, consumo ${R.wCons}, motoristas críticos ${R.wCrit}. Sinal sem dado sai e os pesos se redistribuem.</p><p style="margin:6px 0 0">Faixas: risco baixo abaixo de ${R.bandMedio}, médio de ${R.bandMedio} a ${R.bandAlto-1}, alto a partir de ${R.bandAlto}.</p>`,{dark:true})}</div>`;
-  return`<div class="grid g3 sec"><div class="card yel rise" style="text-align:center;position:relative;overflow:hidden"><span class="wm" aria-hidden="true">gobrax</span>${ajuda}${cardH('Saúde do cliente',`${C.P.label} contra ${esc(C.P.cmpLabel)}`)}<div style="display:flex;justify-content:center">${gauge(hl.idx,hl.band)}</div><div class="row" style="justify-content:center;margin-top:8px">${bandBadge(hl.band)}</div><div class="sm" style="margin-top:8px">${hl.top?`Pesa mais: ${esc(hl.top.label)}.`:''}</div><a class="b sm" href="#/retencao" style="display:inline-block;margin-top:8px">Abrir saúde do cliente</a></div>
+  return`<div class="grid g3 sec"><div class="card yel rise" style="text-align:center;position:relative;overflow:hidden"><span class="wm" aria-hidden="true">gobrax</span>${ajuda}${cardH('Saúde do cliente',`${C.P.label} contra ${esc(C.P.cmpArt)}`)}<div style="display:flex;justify-content:center">${gauge(hl.idx,hl.band)}</div><div class="row" style="justify-content:center;margin-top:8px">${bandBadge(hl.band)}</div><div class="sm" style="margin-top:8px">${hl.top?`Pesa mais: ${esc(hl.top.label)}.`:''}</div><a class="b sm" href="#/retencao" style="display:inline-block;margin-top:8px">Abrir saúde do cliente</a></div>
   <div class="card rise">${cardH('Perfil de condução','Agora contra o período anterior')}${radar(radarAxes(C.cur,C.prev,C.cur))}</div>
   <div class="card rise">${cardH('Calendário de desempenho',cal.sub)}${cal.html}</div></div>${idleBlock(C)}${trendBlock(C)}${evoBlock(C,null)}`;
 }
@@ -207,7 +207,7 @@ function msgHist(C){
   if(REAL.on){
     /* mensagens que o CS ou o robô marcaram como enviadas (/mensagens/enviadas) */
     const sent=REAL.msgs[C.rcid||C.cid];if(!sent)return[];const out=[];
-    for(const s of sent){
+    for(const s of sent){if(isDesl(C.rcid||C.cid,s.motorista))continue;
       const plate=C.fleet.drvPlate[nkey(s.motorista)];const rs=(by[plate]||[]).slice().sort((a,b)=>a.t-b.t);const ms=monthScores(rs);
       const msgs=(s.envios||[]).map(e=>{const t=dIdx(String(e.dia).slice(0,10));let k=null;for(const r of rs){if(r.t<=t)k=r.t;else break}
         const point=e.foco_rotulo||null;return{t,score:nv(e.nota)??(k!=null?ms.mtd[k]:null),point,imp:pointImproved(rs,t,point)}}).sort((a,b)=>a.t-b.t);

@@ -10,6 +10,7 @@ import (
 	modbase "analisefrota/modules/base"
 	modcliente "analisefrota/modules/cliente"
 	"analisefrota/modules/diario"
+	modmensagem "analisefrota/modules/mensagem"
 	"analisefrota/modules/odometro"
 	"analisefrota/modules/premiacao"
 )
@@ -74,7 +75,7 @@ func (m Base_t) Dados(ctx context.Context) *middleware.Response_t {
 	}
 	hoje := utils.DiaBR(time.Now())
 	ini := utils.SomarDias(hoje, -(DiasPainel - 1))
-	dia, odo, prem := diario.NewDiario(), odometro.NewOdometro(), premiacao.NewPremiacao()
+	dia, odo, prem, msg := diario.NewDiario(), odometro.NewOdometro(), premiacao.NewPremiacao(), modmensagem.NewMensagem()
 	out := make([]DadosCliente_t, 0, len(clis))
 	for _, c := range clis {
 		d := DadosCliente_t{ID: c.ID, Nome: c.Nome}
@@ -90,6 +91,14 @@ func (m Base_t) Dados(ctx context.Context) *middleware.Response_t {
 		if d.Premiacoes, err = prem.Listar(ctx, c.ID, ""); err != nil {
 			return middleware.RetErro(err)
 		}
+		// motorista desligado sai da plataforma: some dos motoristas e da premiação; nas linhas por veículo fica o
+		// que o veículo rodou (totais da frota), sem o nome dele
+		desl, err := msg.Desligados(ctx, c.ID)
+		if err != nil {
+			return middleware.RetErro(err)
+		}
+		filtro := modmensagem.NovoFiltro(desl)
+		d.Registros, d.Motoristas, d.Premiacoes = filtro.Veiculos(d.Registros), filtro.Motoristas(d.Motoristas), filtro.Premiacoes(d.Premiacoes)
 		out = append(out, d)
 	}
 	return middleware.RetOkData(out)

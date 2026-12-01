@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Análise de frota · Gobrax</title>
+<title>GO360 · Gobrax</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232b2b2b'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='700' font-size='15' text-anchor='middle' fill='%23fedb00'%3Ego%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Exo:wght@500;600;700;800;900&family=Poppins:wght@300;400;500;600;700;900&display=swap" rel="stylesheet">
@@ -710,6 +710,8 @@ input,select,textarea{font:inherit;color:inherit}
 .logo{display:flex;align-items:baseline;padding:0 12px 22px;font-weight:700;font-size:28px;letter-spacing:-.03em;line-height:1;user-select:none}
 .logo .g{color:var(--amarelo);display:inline-block;animation:goPop .9s var(--spring) both}
 .logo .l{display:inline-block;animation:letterIn .6s var(--ease) both}
+/* nome do produto ao lado da marca */
+.logo .prod{margin-left:10px;font-size:12px;font-weight:800;letter-spacing:.08em;color:var(--preto,#2b2b2b);background:var(--amarelo);border-radius:6px;padding:3px 6px;align-self:center;animation-delay:.55s}
 .logo .l:nth-child(2){animation-delay:.25s}.logo .l:nth-child(3){animation-delay:.32s}.logo .l:nth-child(4){animation-delay:.39s}.logo .l:nth-child(5){animation-delay:.46s}
 @keyframes goPop{0%{transform:scale(.2) rotate(-14deg);opacity:0}55%{transform:scale(1.22) rotate(3deg);opacity:1}100%{transform:scale(1) rotate(0)}}
 @keyframes letterIn{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
@@ -725,7 +727,19 @@ input,select,textarea{font:inherit;color:inherit}
 .main{flex:1;min-width:0;display:flex;flex-direction:column}
 .topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:12px 32px;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid transparent;transition:border-color .2s}
 .topbar.scrolled{border-bottom-color:var(--line)}
-.search{position:relative;flex:1 1 280px;max-width:420px}
+.search{position:relative;flex:0 1 240px;max-width:320px;min-width:44px;transition:flex-basis .25s var(--ease,ease)}
+.search:focus-within{flex-basis:320px}
+/* saudação no canto esquerdo do topo; encolhe com reticências antes de empurrar o resto */
+.greet{min-width:0;flex:0 0 auto;font-size:18px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.greet .gs-t{display:block;overflow:hidden;text-overflow:ellipsis}
+.greet .gs-pri{display:none}
+@media (max-width:1200px){.greet{flex:0 1 auto}.greet .gs-full{display:none}.greet .gs-pri{display:inline}}
+/* celular e tablet: a saudação ocupa a primeira linha, ao lado do botão de menu */
+@media (max-width:900px){.greet{font-size:16px;flex:1 1 calc(100% - 64px)}}
+@media (max-width:380px){.greet{font-size:15px}}
+/* seção recolhida de condutores desligados (Telefones) */
+.desl-sec{margin-top:16px;border:1px dashed var(--line);border-radius:var(--r2);padding:10px 14px}
+.desl-sec summary{cursor:pointer;list-style-position:inside}
 .search input{width:100%;height:40px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:0 16px 0 42px;transition:box-shadow .2s,border-color .2s}
 .search svg{position:absolute;left:14px;top:10px;color:var(--muted)}
 .search input:focus{outline:none;border-color:var(--laranja);box-shadow:var(--ring)}
@@ -1402,9 +1416,10 @@ function fleetFromServer(c){
   for(const r of c.motoristas||[]){if(!r.motorista||!r.placa)continue;const k=r.motorista;(cnt[k]=cnt[k]||{})[r.placa]=(cnt[k][r.placa]||0)+1}
   for(const k in cnt)drvPlate[nkey(k)]=Object.entries(cnt[k]).sort((a,b)=>b[1]-a[1])[0][0];
   /* sem motorista vinculado na API: a placa ocupa o lugar do nome (como no painel clássico) */
-  vmap.forEach(v=>{const d=drv[v.id];v.driver=d?Object.entries(d).sort((a,b)=>b[1]-a[1])[0][0]:v.id;v.noDriver=!d;if(d)for(const n in d)if(!drvPlate[nkey(n)])drvPlate[nkey(n)]=v.id});
+  vmap.forEach(v=>{const d=drv[v.id];v.drvCnt=d||null;v.driver=d?Object.entries(d).sort((a,b)=>b[1]-a[1])[0][0]:v.id;v.noDriver=!d;if(d)for(const n in d)if(!drvPlate[nkey(n)])drvPlate[nkey(n)]=v.id});
   recs.sort((a,b)=>a.t-b.t);
   const vehicles=[...vmap.values()].sort((a,b)=>a.id.localeCompare(b.id));
+  deslInicial(c);
   return{vehicles,recs,lastComm,drvPlate,prem:c.premiacoes||[],srvId:c.id,drv:driversFromServer(c,premNota)};
 }
 /* Frota de motoristas (tela Motoristas): uma linha por pessoa, com o dado só do tempo do vínculo dela com cada veículo
@@ -1434,6 +1449,57 @@ function driversFromServer(c,premNota){
 function clientsFromServer(raw){
   return raw.map(c=>{const f=fleetFromServer(c);const first=f.recs.length?f.recs[0].date:null;
     return{id:String(c.id),srvId:c.id,name:c.nome,vehicles:f.vehicles.length,units:f.vehicles.length,unit:DEFAULT_RULES.defUnit,start:first,_fleet:f}}).filter(c=>c.start);
+}
+
+/* ---------- Motoristas desligados ----------
+   Desligado sai das telas de motoristas (listas, rankings, premiação, mensagens, gráficos por motorista, busca);
+   os totais da frota e de cada veículo continuam com o que ele rodou. O painel sabe quem é desligado por:
+   - /painel/dados, se o servidor mandar (campo "desligados" do cliente ou "desligado" em cada motorista);
+   - /clientes/:id/condutores/desligados (CS e administrador), lido ao abrir o cliente; servidor antigo: "desligado"
+     em cada item de /clientes/:id/condutores.
+   O servidor já tira os desligados de motoristas e premiações de /painel/dados (e deixa o motorista vazio nos registros
+   do veículo, com km e litros); o filtro daqui cobre o servidor antigo e a hora entre desligar e recarregar os dados. */
+const DESL={};
+const deslDe=cid=>DESL[realCid(cid)]||(DESL[realCid(cid)]=new Set());
+const isDesl=(cid,nome)=>!!nome&&deslDe(cid).has(nkey(nome));
+function deslInicial(c){
+  const set=deslDe(String(c.id));
+  for(const d of c.desligados||[]){const n=typeof d==='string'?d:d&&d.motorista;if(n)set.add(nkey(n))}
+  for(const r of (c.motoristas||[]).concat(c.condutores||[]))if(r&&r.desligado&&r.motorista)set.add(nkey(r.motorista));
+}
+/* marca ou desmarca e refaz a frota de motoristas (tela Desligar/Reativar) */
+function setDesl(cid,nome,on){const s=deslDe(cid),k=nkey(nome);if(on)s.add(k);else s.delete(k);aplicaDesl(cid);DB.bump()}
+/* condutores (ativos) + desligados numa lista só, para a tela Telefones; também marca os desligados no filtro */
+async function buscaCondutores(cid){
+  const def=CLIENT_DEFS.find(c=>c.id===cid);
+  const [ativos,desl]=await Promise.all([Gobrax.api.getPhones(cid),srv('/api/v1/clientes/'+def.srvId+'/condutores/desligados').catch(()=>null)]);
+  const lista=(ativos||[]).filter(c=>c&&c.motorista);const ja=new Set(lista.map(c=>nkey(c.motorista)));
+  for(const d of desl||[]){if(!d||!d.motorista)continue;const k=nkey(d.motorista);
+    if(ja.has(k)){const c=lista.find(x=>nkey(x.motorista)===k);c.desligado=true;c.desligado_em=d.desligado_em;continue}
+    ja.add(k);lista.push({motorista:d.motorista,telefone:'',dias:0,desligado:true,desligado_em:d.desligado_em||null})}
+  const s=deslDe(cid);if(desl)s.clear();lista.forEach(c=>{if(c.desligado)s.add(nkey(c.motorista))});
+  return lista;
+}
+/* lê os desligados ao abrir o cliente (só CS e administrador; o leitor depende do filtro do servidor) */
+async function carregaDesligados(cid){
+  if(!REAL.on||!(REAL.eu&&REAL.eu.papel!=='leitor')||typeof CONDS==='undefined'||CONDS[cid]&&CONDS[cid].lista)return;
+  try{CONDS[cid]={lista:await buscaCondutores(cid)}}catch(e){}
+}
+/* depois de desligar ou reativar: busca /painel/dados de novo (o servidor tira ou devolve o motorista) e refaz o cliente */
+async function recarregaDados(cid){
+  if(!REAL.on)return;const novos=await Gobrax.api.getClients();const n=novos.find(c=>c.id===cid),def=CLIENT_DEFS.find(c=>c.id===cid);
+  if(!n||!def)return;def._fleet=n._fleet;delete DB.fleets[cid];delete DB.fleets[cid+DRV_SUF];DB.bump();await DB.load(cid);
+}
+/* frota de motoristas sem os desligados; veículo cujo motorista principal foi desligado mostra o próximo que mais dirigiu */
+function aplicaDesl(cid){
+  const f=DB.fleets[cid];if(!f)return;const s=deslDe(cid),fora=n=>s.has(nkey(n));
+  f.vehicles.forEach(v=>{if(!v.drvCnt)return;const e=Object.entries(v.drvCnt).filter(x=>!fora(x[0])).sort((a,b)=>b[1]-a[1]);v.driver=e.length?e[0][0]:v.id;v.drvDesl=!e.length});
+  const all=f.drvAll||(f.drvAll=f.drv);if(!all){delete DB.fleets[cid+DRV_SUF];return}
+  const vehicles=all.vehicles.filter(v=>!fora(v.id));
+  if(!vehicles.length){delete DB.fleets[cid+DRV_SUF];f.drv=null;return}
+  const drvPlate={};for(const k in all.drvPlate)if(!s.has(k))drvPlate[k]=all.drvPlate[k];
+  const d={...all,vehicles,recs:s.size?all.recs.filter(r=>!fora(r.veh)):all.recs,drvPlate,prem:(all.prem||[]).filter(p=>!fora(p.motorista))};
+  d.byId=Object.fromEntries(vehicles.map(v=>[v.id,v]));f.drv=d;DB.fleets[cid+DRV_SUF]=d;
 }
 
 /* ---------- Adaptador ---------- */
@@ -1516,9 +1582,10 @@ async function salvarContrato(def,unit,units){
 
 /* ---------- Banco em memória ---------- */
 const DB={fleets:{},cache:new Map(),ver:0,
-  async load(id){if(!this.fleets[id]){const f=this.fleets[id]=await Gobrax.api.getFleet(id);f.byId=Object.fromEntries(f.vehicles.map(v=>[v.id,v]));
-    /* motoristas (só no servidor): registrados como um cliente à parte, id + DRV_SUF */
-    if(f.drv&&f.drv.vehicles.length){f.drv.byId=Object.fromEntries(f.drv.vehicles.map(v=>[v.id,v]));this.fleets[id+DRV_SUF]=f.drv}}return this.fleets[id]},
+  async load(id){if(!this.fleets[id]){const f=await Gobrax.api.getFleet(id);f.byId=Object.fromEntries(f.vehicles.map(v=>[v.id,v]));
+    /* motoristas (só no servidor): registrados como um cliente à parte, id + DRV_SUF, já sem os desligados */
+    await carregaDesligados(id);this.fleets[id]=f;
+    if(f.drv&&f.drv.vehicles.length)aplicaDesl(id);else f.drv=null}return this.fleets[id]},
   bump(){this.ver++;this.cache.clear()}
 };
 const flagId=(cid,r)=>cid+':'+r.veh+':'+r.t;
@@ -1593,25 +1660,25 @@ function weeklySeries(cid,store,from,to){
 }
 
 /* ---------- Períodos ---------- */
-function resolvePeriod(st){
-  const p=st.period;let from,to=T0;
-  if(p.preset==='7d')from=T0-6;else if(p.preset==='30d')from=T0-29;else if(p.preset==='90d')from=T0-89;
+function resolvePeriod(st,hoje){
+  /* hoje: só para teste (dia em número); na tela é sempre T0 */
+  const H=hoje==null?T0:hoje;const p=st.period;let from,to=H;
+  if(p.preset==='7d')from=H-6;else if(p.preset==='30d')from=H-29;else if(p.preset==='90d')from=H-89;
   else if(p.preset==='custom'){
     /* datas vazias ou invertidas (digitação no meio): últimos 30 dias / ordem trocada, nunca período negativo */
-    const ok=s=>/^\d{4}-\d\d-\d\d$/.test(String(s||''));from=ok(p.from)?dIdx(p.from):T0-29;to=ok(p.to)?dIdx(p.to):T0;
+    const ok=s=>/^\d{4}-\d\d-\d\d$/.test(String(s||''));from=ok(p.from)?dIdx(p.from):H-29;to=ok(p.to)?dIdx(p.to):H;
     if(from>to){const x=from;from=to;to=x}}
-  else{const d=new Date(T0*DAY);from=dIdx(d.toISOString().slice(0,8)+'01')}
+  else{const d=new Date(H*DAY);from=dIdx(d.toISOString().slice(0,8)+'01')}
   const len=to-from+1;let cf,ct,cl;
-  if(st.compare==='mes'){const d=new Date(from*DAY);
-    /* período que começa no dia 1 (Mês atual): o mês anterior inteiro. Outros (7, 30, 90 dias, personalizado): a mesma
-       janela um mês antes (dia limitado ao fim do mês), sem encostar no período atual. Antes, "7 dias" comparava com
-       ~55 dias (do dia 1 do mês anterior até a véspera). */
+  if(st.compare==='mes'){
+    /* mês anterior = os MESMOS DIAS um mês antes (dia limitado ao fim daquele mês), sem encostar no período atual.
+       Mês atual de 01/12 a 05/12 compara com 01/11 a 05/11; de 01/03 a 31/03, com 01/02 a 28/02 (ou 29/02).
+       Antes, "Mês atual" comparava com o mês anterior inteiro e "7 dias" com ~55 dias. */
     const back=t=>{const x=new Date(t*DAY),y=x.getUTCFullYear(),m=x.getUTCMonth(),fimAnt=new Date(Date.UTC(y,m,0)).getUTCDate();return Math.round(Date.UTC(y,m-1,Math.min(x.getUTCDate(),fimAnt))/DAY)};
-    if(d.getUTCDate()===1){cf=Math.round(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,1)/DAY);ct=from-1}
-    else{cf=back(from);ct=Math.min(back(to),from-1)}
-    cl='mês anterior ('+fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct))+')'}
+    cf=back(from);ct=Math.min(back(to),from-1);
+    cl='mesmos dias do mês anterior ('+fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct))+')'}
   else{ct=from-1;cf=ct-len+1;cl='período anterior ('+fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct))+')'}
-  return{from,to,len,cf,ct,clen:ct-cf+1,label:fmt.dm(dIso(from))+' a '+fmt.dm(dIso(to)),cmpLabel:cl};
+  return{from,to,len,cf,ct,clen:ct-cf+1,label:fmt.dm(dIso(from))+' a '+fmt.dm(dIso(to)),cmpLabel:cl,cmpArt:(st.compare==='mes'?'os ':'o ')+cl};
 }
 
 /* ---------- Índice de risco (regras da plataforma) ---------- */
@@ -1761,7 +1828,7 @@ function premiacao(cid,store,ym){
     /* nota fora de 0 a 100 ou não numérica fica de fora (a mesma regra de premFleet e da nota diária) */
     const okN=p=>{const n=nv(p.nota);return n!=null&&n>=0&&n<=100};
     const prevBy={};f.prem.filter(p=>p.mes===pym&&okN(p)).forEach(p=>prevBy[nkey(p.motorista)]=Math.round(nv(p.nota)));
-    return f.prem.filter(p=>p.mes===ym&&okN(p)).map(p=>({id:f.drvPlate[nkey(p.motorista)]||p.motorista,name:p.motorista,score:Math.round(nv(p.nota)),prev:prevBy[nkey(p.motorista)]??null,km:nv(p.km)||0,bonus:nv(p.premio)||0,official:true})).sort((x,y)=>y.score-x.score);
+    return f.prem.filter(p=>p.mes===ym&&okN(p)&&!isDesl(cid,p.motorista)).map(p=>({id:f.drvPlate[nkey(p.motorista)]||p.motorista,name:p.motorista,score:Math.round(nv(p.nota)),prev:prevBy[nkey(p.motorista)]??null,km:nv(p.km)||0,bonus:nv(p.premio)||0,official:true})).sort((x,y)=>y.score-x.score);
   }
   const rs=validRecs(cid,store).filter(r=>r.date.slice(0,7)===ym);const by={};
   for(const r of rs)(by[r.veh]=by[r.veh]||[]).push(r);
@@ -2385,7 +2452,7 @@ function vOverview(C){
   const sc=statusCounts(C);const gl=C.gl;const ec=C.ec;
   const k=(label,val,delta,note,icon,cls='')=>`<div class="card kpi kp2 lift rise ${cls}"><span class="kico k-${icon}" aria-hidden="true">${ico(icon,26)}</span><div class="tag">${label}</div><div class="v">${val}</div><div>${delta} <span class="dl-n">${note||''}</span></div></div>`;
   const kpis=[
-    k('Média de consumo',count(cur.kmpl,2)+'<small>km/l</small>',dl(pc(cur.kmpl,prev.kmpl),true),'vs '+(S.compare==='mes'?'mês anterior':'período anterior'),'fuel'),
+    k('Média de consumo',count(cur.kmpl,2)+'<small>km/l</small>',dl(pc(cur.kmpl,prev.kmpl),true),'vs '+(S.compare==='mes'?'mesmos dias do mês anterior':'período anterior'),'fuel'),
     k(ec.money!=null&&ec.money<0?'Diesel gasto a mais':'Diesel economizado',ec.money!=null?count(Math.abs(ec.money),0,'R$ '):'sem dado',ec.lit!=null?`<span class="dl ${ec.lit>=0?'good':'bad'}">${fmt.n(Math.abs(ec.lit),0)} L</span>`:'',`vs. linha de base do projeto ${confBadge(C)}`,'dollar'),
     k('Km por dia trabalhado',count(cur.kmDay,0)+'<small>km</small>',dl(pc(cur.kmDay,prev.kmDay),true),'vs anterior','route'),
     k('Frota ativa',count(cur.active,0)+`<small>de ${cur.total}</small>`,`<span class="dl ${C.eq.semTransmitir.length?'bad':'good'}">${C.eq.semTransmitir.length} sem transmitir</span>`,'nenhum dado nos últimos 3 dias','truck')
@@ -2399,7 +2466,7 @@ function vOverview(C){
   const sumG=gl.filter(g=>g.money>0).reduce((a,g)=>a+g.money,0),sumL=gl.filter(g=>g.money<0).reduce((a,g)=>a+g.money,0);
   const bars=top.length?top.map(g=>{const w=Math.min(50,Math.abs(g.money)/maxAbs*50);return`<div class="brow" data-act="drv-open" data-id="${esc(g.id)}"><div class="bl">${esc(g.id)}</div><div class="btrack"><div class="bfill ${g.money<0?'neg':''}" style="left:${g.money>0?50:50-w}%;width:${w}%;background:${g.money>0?'var(--ok)':'var(--bad)'}"></div><div class="bmid"></div></div><div class="bv" style="color:${g.money>0?'var(--ok-t)':'var(--bad-t)'}">${Math.round(g.money)>0?'+':''}${fmt.brl(g.money)}</div></div>`}).join(''):`<div class="empty"><b>Sem dado</b>Sem linha de base do projeto: a economia não é estimada.</div>`;
   const pts=wk.map(w=>`<div class="wkc"${w.partial?' style="opacity:.6"':''}><div class="xs muted">Sem ${w.n} · ${fmt.dm(dIso(w.from))}–${fmt.dm(dIso(w.to))}</div><b class="num" style="font-size:18px${w.partial?';color:var(--n400)':''}">${fmt.kmpl(w.a.kmpl)}</b>${w.partial?`<div class="xs" style="color:var(--n400)">parcial (${w.dias} dia${w.dias>1?'s':''})</div>`:''}</div>`).join('');
-  return`${pageH('Visão geral',`${esc(C.def.name)} · ${P.label} · comparado ao ${P.cmpLabel}`,`<button class="btn ghost" data-act="print">${ico('download',16)} Exportar PDF</button>`)}
+  return`${pageH('Visão geral',`${esc(C.def.name)} · ${P.label} · comparado com ${P.cmpArt}`,`<button class="btn ghost" data-act="print">${ico('download',16)} Exportar PDF</button>`)}
   <div class="grid g-kpi">
     <div class="card brand kpi lift rise" style="overflow:hidden;text-align:center"><div class="swoosh"></div><div class="tag" style="color:var(--n600)">Nota Gobrax · Premiação</div>${gaugeNota(cur.score,'PERFORMANCE MÉDIA')}<div class="xs" style="color:var(--n600)">${(()=>{const pf=cur.prem;if(!REAL.on)return'Média do período';if(!pf)return'Sem premiação da API no período';return(pf.stale?'Último mês: ':'')+pf.meses.map(m=>MESES[+m.slice(5)-1]+(m===TODAY.slice(0,7)?' (parcial)':'')).join(', ')+' · '+pf.motoristas+' motoristas'})()}</div><a class="b sm" href="#/retencao">Saúde do cliente: ${count(hl.idx,0)} · risco ${String(hl.band).toLowerCase()}</a></div>
     ${kpis}
@@ -2428,12 +2495,12 @@ async function vRetention(C){
   const al=buildAlerts(C).filter(x=>!x.act);
   const alh=al.length?al.map(x=>`<a class="li" href="#/${x.r}" style="text-decoration:none;color:inherit"><div class="ava">${ico(x.ic,16)}</div><div style="flex:1"><b class="sm">${x.t}</b><div class="xs muted">${esc(x.s)}</div></div>${ico('chev',16)}</a>`).join(''):'<div class="empty"><b>Sem sinais de atenção</b></div>';
   const mini=(t,v,bg)=>`<div class="card" style="padding:14px;box-shadow:none;background:${bg||'var(--soft)'}"><div class="xs muted">${t}</div><b class="num" style="font-size:22px">${v}</b></div>`;
-  return`${pageH('Saúde do cliente · '+esc(C.def.name),`${C.P.label} contra ${C.P.cmpLabel}`,`<button class="btn ghost" data-act="print">${ico('download',16)} Exportar PDF</button>`)}
+  return`${pageH('Saúde do cliente · '+esc(C.def.name),`${C.P.label} contra ${C.P.cmpArt}`,`<button class="btn ghost" data-act="print">${ico('download',16)} Exportar PDF</button>`)}
   ${tabs}
   <div class="grid g-main top">
     <div class="card rise">${cardH('Consumo desde o início do acompanhamento','Média móvel de 7 dias, em km/l')}${chart}
       <div class="grid g3" style="margin-top:14px;gap:12px">${mini('Primeiras 2 semanas',first&&first.kmpl?fmt.n(first.kmpl,2)+' km/l':'—')}${mini('Últimas 2 semanas',fmt.n(last.kmpl,2)+' km/l')}${mini('Mudança no período',dl(chg,true),chg==null?'var(--soft)':chg>=0?'var(--ok-s)':'var(--bad-s)')}</div></div>
-    <div class="card rise">${cardH('Índice de saúde',`${C.P.label} contra ${C.P.cmpLabel}`,bandBadge(hl.band))}<div class="row" style="justify-content:center">${gauge(hl.idx,hl.band)}</div>${hl.piso?`<div class="xs" style="text-align:center;color:var(--warn-t);margin-top:6px"><b>Elevado para risco médio</b>: o projeto ainda não se paga (índice calculado: ${hl.calc}).</div>`:''}<div class="stack" style="margin-top:14px">${sig}</div><details style="margin-top:14px"><summary class="b sm" style="cursor:pointer">Como o índice é calculado</summary><ol class="sm muted" style="padding-left:18px"><li>Cada sinal vira um risco de 0 a 100 (0 é tudo bem).</li><li>O índice é a média ponderada dos riscos; sinal sem dado sai e os pesos se redistribuem.</li><li>Faixa: baixo abaixo de ${ST.rules.bandMedio}, médio de ${ST.rules.bandMedio} a ${ST.rules.bandAlto-1}, alto a partir de ${ST.rules.bandAlto}.</li><li>Cobertura do investimento (economia acumulada ÷ investimento, vs. linha de base do projeto): 1,2× ou mais = risco 0; de 1,0× a 1,2× = de 30 a 0; abaixo de 1,0× = 50 + 150 × (1 − cobertura).</li><li>Projeto que ainda não se paga fica no mínimo em risco médio.</li></ol><div class="xs muted">É um sinal para priorizar a conversa com o cliente, não uma previsão.</div></details></div>
+    <div class="card rise">${cardH('Índice de saúde',`${C.P.label} contra ${C.P.cmpArt}`,bandBadge(hl.band))}<div class="row" style="justify-content:center">${gauge(hl.idx,hl.band)}</div>${hl.piso?`<div class="xs" style="text-align:center;color:var(--warn-t);margin-top:6px"><b>Elevado para risco médio</b>: o projeto ainda não se paga (índice calculado: ${hl.calc}).</div>`:''}<div class="stack" style="margin-top:14px">${sig}</div><details style="margin-top:14px"><summary class="b sm" style="cursor:pointer">Como o índice é calculado</summary><ol class="sm muted" style="padding-left:18px"><li>Cada sinal vira um risco de 0 a 100 (0 é tudo bem).</li><li>O índice é a média ponderada dos riscos; sinal sem dado sai e os pesos se redistribuem.</li><li>Faixa: baixo abaixo de ${ST.rules.bandMedio}, médio de ${ST.rules.bandMedio} a ${ST.rules.bandAlto-1}, alto a partir de ${ST.rules.bandAlto}.</li><li>Cobertura do investimento (economia acumulada ÷ investimento, vs. linha de base do projeto): 1,2× ou mais = risco 0; de 1,0× a 1,2× = de 30 a 0; abaixo de 1,0× = 50 + 150 × (1 − cobertura).</li><li>Projeto que ainda não se paga fica no mínimo em risco médio.</li></ol><div class="xs muted">É um sinal para priorizar a conversa com o cliente, não uma previsão.</div></details></div>
   </div>
   <div class="grid g2 sec top">
     <div class="card brand rise"><div class="swoosh"></div>${cardH('O projeto se paga?',`Desde ${fmt.dm(dIso(st.ps))} · ${esc(C.ec.b.rotulo)}`)}${st.noBase?'<div class="empty"><b>Sem dado</b>Sem linha de base: o início do acompanhamento não tem consumo válido.</div>':`<div class="stack"><div><div class="muted sm">Economia de diesel acumulada</div><b class="num" style="font-size:30px;color:${st.econ>=0?'var(--ok-t)':'var(--bad-t)'}">${fmt.brl(st.econ)}</b></div><div><div class="muted sm">Investido na Gobrax</div><b class="num" style="font-size:30px">${fmt.brl(st.inv)}</b></div><div class="btrack" style="height:12px;background:var(--a200)"><div class="bfill" style="left:0;width:${clamp(ratio/3*100,0,100)}%;background:${st.pays?'var(--ok)':'var(--bad)'}"></div><div style="position:absolute;top:-4px;bottom:-4px;left:33.3%;width:3px;background:var(--text)"></div></div><div class="sm" style="color:var(--n600)">${st.pays?`A economia cobre a mensalidade ${fmt.n(st.roi,1)} vez(es).`:`Faltam ${fmt.brl(st.miss)} para a economia cobrir o investimento.`}</div><a class="b sm" href="#/estudo">Abrir estudo do projeto</a></div>`}</div>
@@ -2444,7 +2511,7 @@ async function vPortfolio(C){
   await Promise.all(CLIENT_DEFS.map(c=>DB.load(c.id)));const P=C.P;const rows=CLIENT_DEFS.map(def=>{
     const cur=metrics(def.id,ST,P.from,P.to),prev=metrics(def.id,ST,P.cf,P.ct);const sx=study(def.id,ST,dieselDe(def));const h=health(cur,prev,ST.rules,sx.noBase?null:{econ:sx.econ,inv:sx.inv},DB.fleets[def.id+DRV_SUF]?metrics(def.id+DRV_SUF,ST,P.from,P.to):null);const short=prev.dataDays<prev.len*ST.rules.minCmpPct/100;
     return`<tr class="click" data-act="client-open" data-id="${esc(def.id)}"><td><b>${esc(def.name)}</b><div class="xs muted">${def.vehicles} veículos</div></td><td>${bandBadge(h.band)} <b class="num">${h.idx}</b></td><td class="r">${dl(pc(cur.kmpl,prev.kmpl),true)}</td><td class="r">${short?'<span class="xs muted" data-tt="Base de comparação curta">base curta</span>':dl(pc(cur.km/cur.len,prev.km/prev.len),true)}</td><td class="r num">${fmt.n(cur.score,0)}</td><td class="r">${ico('chev',16)}</td></tr>`}).join('');
-  return`<div class="card rise">${cardH('Carteira de clientes',`${P.label} contra ${P.cmpLabel}`)}<div class="scroll-x"><table class="tbl"><thead><tr><th>Cliente</th><th>Risco</th><th class="r">Consumo</th><th class="r">Km por dia</th><th class="r">Nota</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  return`<div class="card rise">${cardH('Carteira de clientes',`${P.label} contra ${P.cmpArt}`)}<div class="scroll-x"><table class="tbl"><thead><tr><th>Cliente</th><th>Risco</th><th class="r">Consumo</th><th class="r">Km por dia</th><th class="r">Nota</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
 
 /* ---------- ESTUDO ---------- */
@@ -2676,7 +2743,7 @@ function drvRows(C){
 function vDrivers(C0){
   const u=S.u;const C=drvCtx(C0);if(u.drvSel)u.drvSel=drvIdOf(C0,C,u.drvSel);if(u.msgDrv&&u.msgDrv!=='__frota')u.msgDrv=drvIdOf(C0,C,u.msgDrv);
   const tabs=tabsHtml([['resumo','Resumo'],['comportamento','Comportamento'],['comparativo','Comparativo'],['semanal','Resultado semanal'],['lista','Condutores',null],['mensagens','Mensagens'],['premiacao','Nota e premiação']].concat(REAL.on&&podeEditarContrato()?[['telefones','Telefones']]:[]),u.drvTab,'drv-tab');
-  const head=pageH('Motoristas',`${esc(C.def.name)} · ${C.P.label} · comparado ao ${C.P.cmpLabel}`,`<button class="btn ghost" data-act="csv" data-w="drivers">${ico('download',16)} Exportar CSV</button>`);
+  const head=pageH('Motoristas',`${esc(C.def.name)} · ${C.P.label} · comparado com ${C.P.cmpArt}`,`<button class="btn ghost" data-act="csv" data-w="drivers">${ico('download',16)} Exportar CSV</button>`);
   const note=REAL.on?`<div class="xs muted" style="margin:-12px 0 16px">${C.byDrv?'Cada linha é um motorista, com o dado só do tempo em que ele estava vinculado a cada veículo (vínculo da API Gobrax).':'Sem motorista vinculado na API: cada linha é um veículo.'}</div>`:'';
   return head+tabs+note+({resumo:drvResumo,comportamento:drvBehavior,lista:drvList,comparativo:drvCompare2,semanal:drvWeekly2,mensagens:drvMessages,premiacao:drvPrize,telefones:drvPhones}[u.drvTab]||drvResumo)(C);
 }
@@ -2737,9 +2804,10 @@ function msgDiaBlock(C,dia,nav){
   const card=(sub,corpo)=>`<div class="card rise sec">${cardH('Mensagens do dia',sub,nav)}${corpo}</div>`;
   if(x.busy)return card('Carregando…','<div class="skel" style="min-height:160px"></div>');
   if(x.err)return card('Não foi possível carregar',`<div class="empty"><b>${esc(x.err)}</b></div>`);
-  const l=x.lista,env=l.filter(m=>m.enviada).length,semTel=l.filter(m=>!m.telefone).length;
+  /* desligado não aparece na fila, mesmo que o servidor ainda o mande (data-i continua o índice da lista do servidor) */
+  const cid=C.rcid||C.cid,l=x.lista.map((m,i)=>({m,i})).filter(o=>!isDesl(cid,o.m.motorista)),env=l.filter(o=>o.m.enviada).length,semTel=l.filter(o=>!o.m.telefone).length;
   const quando=d=>new Date(d).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
-  const cards=l.map((m,i)=>{const wa=m.telefone?waUrl(m.telefone,m.texto):null;const da=`data-k="${esc(k)}" data-i="${i}"`;
+  const cards=l.map(({m,i})=>{const wa=m.telefone?waUrl(m.telefone,m.texto):null;const da=`data-k="${esc(k)}" data-i="${i}"`;
     const tel=pode?(m.telefone?`<span class="xs muted">${esc(m.telefone)}</span>`:`<div class="row" style="flex-wrap:nowrap;gap:6px"><input class="inp" id="msgs-tel-${i}" type="tel" placeholder="Telefone (DDD + número)" style="height:32px;flex:1" aria-label="Telefone de ${esc(m.motorista)}"><button class="btn sm ghost" data-act="msgs-tel" ${da}>Salvar</button></div>`):'';
     return`<div class="msgcard rise"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div><b>${esc(m.motorista)}</b> <span class="xs muted">${m.foco_rotulo?'Foco: '+esc(m.foco_rotulo):''}</span></div>${m.enviada?`<span class="badge ok">ENVIADA ${quando(m.enviada)}</span>`:'<span class="badge n">A ENVIAR</span>'}</div>
     <div class="bubble" style="white-space:pre-wrap">${esc(m.texto)}</div>${tel}
@@ -2765,19 +2833,25 @@ async function salvaTelefone(cid,motorista,valor){
 function drvPhones(C){
   const cid=C.rcid||C.cid;
   if(!REAL.on)return'<div class="card rise"><div class="empty"><b>Telefones só na plataforma</b>Abra o painel pelo servidor (/painel) para cadastrar.</div></div>';
-  if(!CONDS[cid]){CONDS[cid]={busy:true};srv('/api/v1/clientes/'+C.def.srvId+'/condutores').then(l=>{CONDS[cid]={lista:l||[]}}).catch(e=>{CONDS[cid]={err:e.message}}).finally(recarregaMot('telefones'))}
+  if(!CONDS[cid]){CONDS[cid]={busy:true};buscaCondutores(cid).then(l=>{CONDS[cid]={lista:l}}).catch(e=>{CONDS[cid]={err:e.message}}).finally(recarregaMot('telefones'))}
   const x=CONDS[cid];const pode=podeEditarContrato();
   if(x.busy)return'<div class="skel" style="min-height:300px"></div>';
   if(x.err)return`<div class="card rise"><div class="empty"><b>Não foi possível carregar</b>${esc(x.err)}</div></div>`;
-  const q=nkey(S.u.telQ||'');const filtro=S.u.telF||'all';
-  const todos=x.lista.map((c,i)=>({c,i}));const ativos=todos.filter(r=>!r.c.desligado);const com=ativos.filter(r=>r.c.telefone).length;const nDesl=todos.length-ativos.length;
-  const rows=(filtro==='desl'?todos.filter(r=>r.c.desligado):ativos.filter(r=>filtro==='all'||(filtro==='sem')===!r.c.telefone)).filter(r=>!q||nkey(r.c.motorista).includes(q));
-  const linha=({c,i})=>`<tr><td><b>${esc(c.motorista)}</b>${c.desligado?' <span class="badge n">Desligado</span>':''}</td><td class="r muted">${c.ultimo_dia?fmt.dmy(c.ultimo_dia):'não rodou em 90 dias'}</td><td class="r num">${c.dias||0}</td>
-    <td>${pode&&!c.desligado?`<div class="row" style="flex-wrap:nowrap;gap:6px"><input class="inp" id="tel-${i}" type="tel" value="${esc(c.telefone||'')}" placeholder="DDD + número" style="height:32px;min-width:160px" aria-label="Telefone de ${esc(c.motorista)}"><button class="btn sm ghost" data-act="tel-save" data-i="${i}">Salvar</button></div>`:esc(c.telefone||'—')}</td>
-    <td><div class="row" style="flex-wrap:nowrap;gap:6px">${c.telefone&&!c.desligado?`<a class="btn sm ghost" href="${waUrl(c.telefone,'')}" target="_blank" rel="noopener">${ico('msg',14)} Conferir</a>`:''}${pode?`<button class="btn sm ghost" data-act="tel-desl" data-i="${i}" data-v="${c.desligado?0:1}">${c.desligado?'Reativar':'Desligar'}</button>`:''}</div></td></tr>`;
-  return`<div class="card rise sec">${cardH('Telefones dos condutores',`${com} de ${ativos.length} com telefone${nDesl?` · ${nDesl} desligado${nDesl===1?'':'s'}`:''} · quem rodou nos últimos 90 dias e quem já tem telefone. Usados pela fila de mensagens e pelo robô do WhatsApp; desligado não recebe mensagem.`,segHtml([['all','Todos'],['sem','Sem telefone'],['com','Com telefone']].concat(nDesl?[['desl','Desligados']]:[]),filtro,'tel-filter'))}
+  const q=nkey(S.u.telQ||'');const filtro=S.u.telF==='desl'?'all':(S.u.telF||'all');
+  /* desligado sai da lista principal; fica numa seção recolhida "Desligados" para conferir e reativar */
+  const todos=x.lista.map((c,i)=>({c,i})).filter(r=>r.c&&r.c.motorista);const eDesl=r=>r.c.desligado||isDesl(cid,r.c.motorista);
+  const ativos=todos.filter(r=>!eDesl(r)),desl=todos.filter(eDesl);const com=ativos.filter(r=>r.c.telefone).length;const nDesl=desl.length;
+  const rows=ativos.filter(r=>filtro==='all'||(filtro==='sem')===!r.c.telefone).filter(r=>!q||nkey(r.c.motorista).includes(q));
+  const linha=({c,i})=>`<tr><td><b>${esc(c.motorista)}</b></td><td class="r muted">${c.ultimo_dia?fmt.dmy(c.ultimo_dia):'não rodou em 90 dias'}</td><td class="r num">${c.dias||0}</td>
+    <td>${pode?`<div class="row" style="flex-wrap:nowrap;gap:6px"><input class="inp" id="tel-${i}" type="tel" value="${esc(c.telefone||'')}" placeholder="DDD + número" style="height:32px;min-width:160px" aria-label="Telefone de ${esc(c.motorista)}"><button class="btn sm ghost" data-act="tel-save" data-i="${i}">Salvar</button></div>`:esc(c.telefone||'—')}</td>
+    <td><div class="row" style="flex-wrap:nowrap;gap:6px">${c.telefone?`<a class="btn sm ghost" href="${waUrl(c.telefone,'')}" target="_blank" rel="noopener">${ico('msg',14)} Conferir</a>`:''}${pode?`<button class="btn sm ghost" data-act="tel-desl" data-i="${i}" data-v="1">Desligar</button>`:''}</div></td></tr>`;
+  const linhaD=({c,i})=>`<tr><td><b>${esc(c.motorista)}</b> <span class="badge n">Desligado</span></td><td class="r muted">${c.desligado_em?fmt.dmy(String(c.desligado_em).slice(0,10)):'—'}</td><td>${pode?`<button class="btn sm ghost" data-act="tel-desl" data-i="${i}" data-v="0">Reativar</button>`:''}</td></tr>`;
+  const secDesl=nDesl?`<details class="desl-sec" id="tel-desligados"${S.u.telDeslOpen?' open':''}><summary><b>Desligados (${nDesl})</b> <span class="xs muted">· não aparecem nas telas de motoristas, na fila de mensagens nem no robô; os totais da frota continuam com o que rodaram</span></summary>
+    <div class="scroll-x" style="margin-top:10px"><table class="tbl"><thead><tr><th>Condutor</th><th class="r">Desligado em</th><th></th></tr></thead><tbody>${desl.map(linhaD).join('')}</tbody></table></div></details>`:'';
+  return`<div class="card rise sec">${cardH('Telefones dos condutores',`${com} de ${ativos.length} com telefone${nDesl?` · ${nDesl} desligado${nDesl===1?'':'s'}`:''} · quem rodou nos últimos 90 dias e quem já tem telefone. Usados pela fila de mensagens e pelo robô do WhatsApp; desligado não recebe mensagem.`,segHtml([['all','Todos'],['sem','Sem telefone'],['com','Com telefone']],filtro,'tel-filter'))}
   <div class="row" style="margin-bottom:12px;gap:8px"><input class="inp" data-chg="tel-q" placeholder="Buscar condutor" value="${esc(S.u.telQ||'')}" style="max-width:320px" aria-label="Buscar condutor">${pode?`<button class="btn sm ghost" data-act="tel-imp">Importar planilha</button>`:''}</div>
   ${rows.length?`<div class="scroll-x"><table class="tbl"><thead><tr><th>Condutor</th><th class="r">Último dia</th><th class="r">Dias (90)</th><th>Telefone</th><th></th></tr></thead><tbody>${rows.map(linha).join('')}</tbody></table></div>`:'<div class="empty"><b>Nenhum condutor</b>Ajuste o filtro ou a busca.</div>'}
+  ${secDesl}
   <div class="xs muted" style="margin-top:10px">Com ou sem o 55, com ou sem DDD 0: o número é conferido ao salvar. Apague o campo e salve para tirar o telefone.</div></div>`;
 }
 /* ---------- Importar telefones de uma planilha (colar do Excel ou .csv): casa cada nome com os condutores da plataforma ---------- */
@@ -2843,7 +2917,7 @@ async function telImpSalvar(cid){
     try{const x=await srv('/api/v1/clientes/'+def.srvId+'/mensagens/telefone','PUT',{motorista,telefone:r.tel});aplicaTelefone(cid,motorista,(x&&x.telefone)||r.tel);res.ok++}
     catch(e){res.erros.push(motorista+': '+e.message)}}
   I.busy=null;I.res=res;telImpRedraw();
-  try{CONDS[cid]={lista:(await srv('/api/v1/clientes/'+def.srvId+'/condutores'))||[]}}catch(e){delete CONDS[cid]}
+  try{CONDS[cid]={lista:await buscaCondutores(cid)}}catch(e){delete CONDS[cid]}
   toast(res.ok+' telefone'+(res.ok===1?'':'s')+' salvo'+(res.ok===1?'':'s')+(res.erros.length?' · '+res.erros.length+' com erro':''));
 }
 function drvPrize(C){
@@ -2870,7 +2944,7 @@ function pendBlock(C){
    TELAS COM GRÁFICOS · Motoristas (resumo, comportamento, comparativo,
    semanal, painel do condutor, mensagens) e Plano de ação
    ===================================================================== */
-const spanCmp=C=>`${C.P.label} · comparado a ${C.P.cmpLabel}`;
+const spanCmp=C=>`${C.P.label} · comparado com ${C.P.cmpArt}`;
 
 /* ---------- Evolução da frota/condutor por granularidade ---------- */
 function evoBlock(C,id){
@@ -2983,7 +3057,7 @@ function drvDash(C,id){
   /* leitura automática */
   const reads=[];
   if(gl)reads.push({ok:gl.money>=0,t:gl.money>=0?`Economizou <b>${fmt.brl(gl.money)}</b> em diesel (${fmt.n(gl.liters,0)} L) ${esc(C.ec.b.rotulo)}.`:`Gastou <b>${fmt.brl(Math.abs(gl.money))} a mais</b> em diesel (${fmt.n(Math.abs(gl.liters),0)} L) ${esc(C.ec.b.rotulo)}.`});
-  if(gp)reads.push({ok:gp.money>=0,t:`Vs. período anterior (${esc(C.P.cmpLabel)}): ${gp.money>=0?'gastou':'gastou a mais'} <b>${fmt.brl(Math.abs(gp.money))}</b> ${gp.money>=0?'a menos ':''}em diesel nos mesmos km.`});
+  if(gp)reads.push({ok:gp.money>=0,t:`Vs. ${esc(C.P.cmpLabel)}: ${gp.money>=0?'gastou':'gastou a mais'} <b>${fmt.brl(Math.abs(gp.money))}</b> ${gp.money>=0?'a menos ':''}em diesel nos mesmos km.`});
   const sc=IND.filter(i=>['br100','green','idle','score','kmpl'].includes(i.k)).map(i=>({i,v:i.get(c),f:i.get(C.cur)})).filter(x=>x.v!=null&&x.f);
   let best=null,worst=null;sc.forEach(x=>{const q=x.i.up?x.v/x.f:x.f/(x.v||1e-9);if(!best||q>best.q)best={...x,q};if(!worst||q<worst.q)worst={...x,q}});
   if(best&&best.q>1.03)reads.push({ok:true,t:`Ponto forte: <b>${esc(best.i.l)}</b> em ${fInd(best.i,best.v)}, melhor que ${fInd(best.i,best.f)} da frota.`});
@@ -3012,7 +3086,7 @@ function drvIndTable(C,id){
   IND.forEach(i=>{if(i.g!==g){g=i.g;h+=`<tr class="grp"><td colspan="6">${esc(g)}</td></tr>`}
     const a=i.get(c),b=p?i.get(p):null,f=i.get(C.cur);const r=indRes(i,c,p);
     h+=`<tr><td><b>${esc(i.l)}</b><div class="xs muted">${esc(i.s)}</div></td><td class="r num b">${fInd(i,a)}</td><td class="r num muted">${fInd(i,b)}</td><td class="r">${r.ch!=null?dl(r.ch,i.up===true,1):'<span class="muted">—</span>'}</td><td class="r"><span class="badge ${r.cls}">${r.label}</span></td><td class="r num muted">${fInd(i,f)}</td></tr>`});
-  return`<div class="card sec rise">${cardH('Todos os indicadores',`${C.P.label} comparado a ${C.P.cmpLabel}`,`<button class="btn ghost sm" data-act="ind-csv" data-id="${esc(id)}">${ico('download',14)} Exportar CSV</button>`)}<div class="scroll-x"><table class="tbl"><thead><tr><th>Indicador</th><th class="r">Período analisado</th><th class="r">Comparação</th><th class="r">Variação</th><th class="r">Resultado</th><th class="r">Média da frota</th></tr></thead><tbody>${h}</tbody></table></div></div>`;
+  return`<div class="card sec rise">${cardH('Todos os indicadores',`${C.P.label} comparado com ${C.P.cmpArt}`,`<button class="btn ghost sm" data-act="ind-csv" data-id="${esc(id)}">${ico('download',14)} Exportar CSV</button>`)}<div class="scroll-x"><table class="tbl"><thead><tr><th>Indicador</th><th class="r">Período analisado</th><th class="r">Comparação</th><th class="r">Variação</th><th class="r">Resultado</th><th class="r">Média da frota</th></tr></thead><tbody>${h}</tbody></table></div></div>`;
 }
 
 /* ---------- PLANO DE AÇÃO ---------- */
@@ -3055,7 +3129,7 @@ function ovExtra(C){
   const hl=C.hl,R=ST.rules;
   const sinais=(hl.signals||[]).map(s=>`<li><b>${esc(s.label)}</b>: ${s.risk!=null?`peso ${fmt.n(s.share,0)}% · risco ${fmt.n(s.risk,0)}`:'sem dado, fora da conta'}</li>`).join('');
   const ajuda=`<div style="position:absolute;top:14px;right:14px;z-index:3;text-align:left">${infoDot('Como funciona a saúde do cliente',`<p style="margin:6px 0">É um índice de risco de 0 a 100: quanto <b>menor</b>, mais saudável. Cada sinal abaixo vira um risco de 0 a 100, comparando o período atual com o anterior, e o índice é a média ponderada desses riscos.</p><ul style="margin:4px 0 6px 16px;padding:0">${sinais}</ul><p style="margin:6px 0">Pesos padrão: uso da frota ${R.wUso}, engajamento ${R.wEng}, Nota Gobrax ${R.wNota}, consumo ${R.wCons}, motoristas críticos ${R.wCrit}. Sinal sem dado sai e os pesos se redistribuem.</p><p style="margin:6px 0 0">Faixas: risco baixo abaixo de ${R.bandMedio}, médio de ${R.bandMedio} a ${R.bandAlto-1}, alto a partir de ${R.bandAlto}.</p>`,{dark:true})}</div>`;
-  return`<div class="grid g3 sec"><div class="card yel rise" style="text-align:center;position:relative;overflow:hidden"><span class="wm" aria-hidden="true">gobrax</span>${ajuda}${cardH('Saúde do cliente',`${C.P.label} contra ${esc(C.P.cmpLabel)}`)}<div style="display:flex;justify-content:center">${gauge(hl.idx,hl.band)}</div><div class="row" style="justify-content:center;margin-top:8px">${bandBadge(hl.band)}</div><div class="sm" style="margin-top:8px">${hl.top?`Pesa mais: ${esc(hl.top.label)}.`:''}</div><a class="b sm" href="#/retencao" style="display:inline-block;margin-top:8px">Abrir saúde do cliente</a></div>
+  return`<div class="grid g3 sec"><div class="card yel rise" style="text-align:center;position:relative;overflow:hidden"><span class="wm" aria-hidden="true">gobrax</span>${ajuda}${cardH('Saúde do cliente',`${C.P.label} contra ${esc(C.P.cmpArt)}`)}<div style="display:flex;justify-content:center">${gauge(hl.idx,hl.band)}</div><div class="row" style="justify-content:center;margin-top:8px">${bandBadge(hl.band)}</div><div class="sm" style="margin-top:8px">${hl.top?`Pesa mais: ${esc(hl.top.label)}.`:''}</div><a class="b sm" href="#/retencao" style="display:inline-block;margin-top:8px">Abrir saúde do cliente</a></div>
   <div class="card rise">${cardH('Perfil de condução','Agora contra o período anterior')}${radar(radarAxes(C.cur,C.prev,C.cur))}</div>
   <div class="card rise">${cardH('Calendário de desempenho',cal.sub)}${cal.html}</div></div>${idleBlock(C)}${trendBlock(C)}${evoBlock(C,null)}`;
 }
@@ -3075,7 +3149,7 @@ function msgHist(C){
   if(REAL.on){
     /* mensagens que o CS ou o robô marcaram como enviadas (/mensagens/enviadas) */
     const sent=REAL.msgs[C.rcid||C.cid];if(!sent)return[];const out=[];
-    for(const s of sent){
+    for(const s of sent){if(isDesl(C.rcid||C.cid,s.motorista))continue;
       const plate=C.fleet.drvPlate[nkey(s.motorista)];const rs=(by[plate]||[]).slice().sort((a,b)=>a.t-b.t);const ms=monthScores(rs);
       const msgs=(s.envios||[]).map(e=>{const t=dIdx(String(e.dia).slice(0,10));let k=null;for(const r of rs){if(r.t<=t)k=r.t;else break}
         const point=e.foco_rotulo||null;return{t,score:nv(e.nota)??(k!=null?ms.mtd[k]:null),point,imp:pointImproved(rs,t,point)}}).sort((a,b)=>a.t-b.t);
@@ -3405,7 +3479,7 @@ async function render(opt={}){
   if(tok!==RTOK)return;
   view.classList.toggle('noanim',!anim);view.innerHTML=html;enhance(view,anim);if(CLIENT_DEFS.length)syncHash(path);
   $$('.nav a').forEach(a=>{const on=a.dataset.r===path;a.classList.toggle('on',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});placeNav();renderTop();
-  document.title=ROUTES[path].t+' · '+(LASTC?LASTC.def.name:'')+' · Análise de frota Gobrax';
+  document.title=ROUTES[path].t+' · '+(LASTC?LASTC.def.name+' · ':'')+'GO360 · Gobrax';
   window.scrollTo(0,y);
   if(fsel){const el=$(fsel,view);if(el){el.focus();try{if(caret!=null)el.setSelectionRange(caret,caret)}catch(e){}}}
 }
@@ -3445,10 +3519,11 @@ function shell(){
   const nav=Object.entries(ROUTES).map(([k,r])=>`${r.g?`<div class="nav-g">${r.g}</div>`:''}<a href="#/${k}" data-r="${k}">${ico(r.i,20)}<span class="lb">${r.t}</span>${k==='frota'?'<span class="cnt" id="cnt-frota" hidden></span>':''}</a>`).join('');
   const eu=REAL.eu||{nome:'Visitante'};
   const badge=REAL.on?`<span class="demo live" title="Dados buscados pelo servidor na API Gobrax">API GOBRAX</span>`:`<span class="demo" title="Fora da plataforma: dados gerados pelo adaptador de simulação">DADOS SIMULADOS</span>`;
-  return`<div class="app" id="appRoot"><aside class="sidebar" id="sidebar"><div class="logo" aria-label="gobrax"><span class="g">go</span><span class="l">b</span><span class="l">r</span><span class="l">a</span><span class="l">x</span></div><nav class="nav" aria-label="Principal"><i class="nav-ind"></i>${nav}</nav><div class="side-foot"><button class="ctl icon" data-act="collapse" aria-label="Recolher menu" style="background:transparent;border-color:rgba(255,255,253,.2);color:#fff">${ico('menu',18)}</button></div></aside>
+  return`<div class="app" id="appRoot"><aside class="sidebar" id="sidebar"><div class="logo" aria-label="gobrax"><span class="g">go</span><span class="l">b</span><span class="l">r</span><span class="l">a</span><span class="l">x</span><span class="prod l" title="GO360">GO360</span></div><nav class="nav" aria-label="Principal"><i class="nav-ind"></i>${nav}</nav><div class="side-foot"><button class="ctl icon" data-act="collapse" aria-label="Recolher menu" style="background:transparent;border-color:rgba(255,255,253,.2);color:#fff">${ico('menu',18)}</button></div></aside>
   <div class="main"><header class="topbar" id="topbar"><button class="ctl icon menu-btn" data-act="menu" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar">${ico('menu',18)}</button>
-    <div class="search">${ico('search',18)}<input id="gs" type="search" placeholder="Buscar placa ou condutor  ( / )" autocomplete="off" aria-label="Buscar placa ou condutor"><div class="sres" id="sres"></div></div>
+    <div class="greet" id="greet" aria-live="off">${saudacaoHtml()}</div>
     <div style="flex:1"></div>${badge}
+    <div class="search">${ico('search',18)}<input id="gs" type="search" placeholder="Buscar placa ou condutor ( / )" autocomplete="off" aria-label="Buscar placa ou condutor" aria-keyshortcuts="/"><div class="sres" id="sres"></div></div>
     <div class="relative"><select class="ctl" id="clientSel" aria-label="Cliente"></select></div>
     <div class="relative"><button class="ctl" data-act="pop" data-p="period" id="periodBtn"></button><div class="pop" id="pop-period"></div></div>
     <div class="relative"><button class="ctl diesel" data-act="pop" data-p="diesel" id="dieselBtn" title="Preço do diesel usado nos cálculos"></button><div class="pop" id="pop-diesel" style="min-width:300px;max-height:70vh;overflow:auto"></div></div>
@@ -3456,6 +3531,18 @@ function shell(){
     <div class="relative"><button class="ctl icon" data-act="pop" data-p="bell" aria-label="Alertas" style="position:relative">${ico('bell',18)}<span class="dot" id="bellDot" hidden></span></button><div class="pop" id="pop-bell" style="min-width:400px;max-width:92vw;max-height:78vh;overflow:auto"></div></div>
     <div class="relative"><button class="avatar" data-act="pop" data-p="acct" title="${esc(eu.nome)}" aria-label="Sua conta: ${esc(eu.nome)}">${esc(initials(eu.nome))}</button><div class="pop acct" id="pop-acct"></div></div></header>
     <main class="view" id="view" tabindex="-1"></main></div></div><div id="ov"></div><div class="toasts" id="toasts" aria-live="polite"></div><div class="tt" id="tt" role="tooltip"></div>`;
+}
+/* saudação no canto esquerdo do topo, pelo horário de Brasília: 05:00–11:59 bom dia, 12:00–17:59 boa tarde, resto boa noite */
+function saudacao(d){
+  let h;try{h=+new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',hourCycle:'h23'}).format(d||new Date())}catch(e){h=(d||new Date()).getHours()}
+  if(!isFinite(h))h=(d||new Date()).getHours();
+  return h>=5&&h<12?'Bom dia':h>=12&&h<18?'Boa tarde':'Boa noite';
+}
+function saudacaoHtml(){
+  const nome=String((REAL.eu&&REAL.eu.nome)||'').replace(/\s+/g,' ').trim();const s=saudacao();
+  if(!nome)return`<span class="gs-t">${s}</span>`;
+  const pri=nome.split(' ')[0];
+  return`<span class="gs-t" title="${esc(s+', '+nome)}">${s}<span class="gs-full">, ${esc(nome)}</span><span class="gs-pri">, ${esc(pri)}</span></span>`;
 }
 function acctPop(){
   const eu=REAL.eu;const papel={admin:'Administrador',colaborador:'CS',leitor:'Leitura'};
@@ -3511,7 +3598,7 @@ function periodPop(){
   const from=p.from||dIso(T0-29),to=p.to||TODAY;
   return`<div class="stack"><div class="tag">Período</div><div class="chips">${pre.map(([k,l])=>`<button class="chip ${p.preset===k?'on':''}" data-act="period" data-v="${k}">${l}</button>`).join('')}<button class="chip ${p.preset==='custom'?'on':''}" data-act="period" data-v="custom">Personalizado</button></div>
   ${p.preset==='custom'?`<div class="grid g2" style="gap:8px"><div class="field"><label>De</label><input class="inp" type="date" data-chg="pfrom" value="${from}" max="${TODAY}"></div><div class="field"><label>Até</label><input class="inp" type="date" data-chg="pto" value="${to}" max="${TODAY}"></div></div>`:''}
-  <div class="tag" style="margin-top:6px">Comparar com</div>${segHtml([['mes','Mês anterior'],['ant','Período anterior']],S.compare,'compare')}</div>`;
+  <div class="tag" style="margin-top:6px">Comparar com</div>${segHtml([['mes','Mês anterior'],['ant','Período anterior']],S.compare,'compare')}<div class="xs muted" style="margin-top:6px">${S.compare==='mes'?'Os mesmos dias do mês anterior':'A mesma quantidade de dias logo antes'}${LASTC?' ('+fmt.dm(dIso(LASTC.P.cf))+' a '+fmt.dm(dIso(LASTC.P.ct))+')':''}.</div></div>`;
 }
 
 /* ---------- utilidades de ação ---------- */
@@ -3591,8 +3678,14 @@ const ACT={
     el.disabled=true;const def=CLIENT_DEFS.find(d=>d.id===cid);
     try{await srv('/api/v1/clientes/'+def.srvId+'/condutores/desligado','PUT',{motorista:c.motorista,desligado:desl});c.desligado=desl;
       for(const key in MSGD)if(key.startsWith(cid+'|'))delete MSGD[key];/* a fila do dia volta do servidor já sem ele */
-      if(!desl&&S.u.telF==='desl'&&!x.lista.some(m=>m.desligado))S.u.telF='all';
-      toast(c.motorista+(desl?' desligado: não recebe mais mensagens.':' reativado.'));go()}
+      /* sai (ou volta) das telas de motoristas na hora; os totais da frota não mudam */
+      if(desl&&!c.desligado_em)c.desligado_em=new Date().toISOString();
+      setDesl(cid,c.motorista,desl);if(desl&&S.u.drvSel&&nkey(S.u.drvSel)===nkey(c.motorista))S.u.drvSel=null;
+      const sec=$('#tel-desligados');S.u.telDeslOpen=!desl||!!(sec&&sec.open);
+      toast(c.motorista+(desl?' desligado: sai das telas de motoristas e não recebe mais mensagens.':' reativado.'));go();
+      /* o servidor tira (ou devolve) o motorista de /painel/dados e das listas: busca de novo */
+      try{await recarregaDados(cid);const l=await buscaCondutores(cid);CONDS[cid]={lista:l};aplicaDesl(cid);DB.bump()}catch(e){}
+      if(S.client===cid)go()}
     catch(e){el.disabled=false;toast(e.message)}},
   'tel-imp':()=>{for(const k in TEL_IMP)delete TEL_IMP[k];TEL_IMP.cid=S.client;openModal(telImpHtml())},
   'tel-imp-ler':()=>{const t=$('#tel-imp-txt');TEL_IMP.texto=t?t.value:'';const x=CONDS[TEL_IMP.cid];
@@ -3674,6 +3767,10 @@ function bind(){
   document.addEventListener('mouseleave',()=>tt.classList.remove('on'));
   window.addEventListener('resize',()=>{placeNav();placeTabs()});
   window.addEventListener('scroll',()=>$('#topbar').classList.toggle('scrolled',scrollY>8),{passive:true});
+  /* saudação muda na virada do horário (página aberta muito tempo) */
+  setInterval(()=>{const g=$('#greet');if(g){const h=saudacaoHtml();if(g.innerHTML!==h)g.innerHTML=h}},60000);
+  /* seção recolhida "Desligados" (Telefones): lembra se está aberta entre redesenhos */
+  document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='tel-desligados')S.u.telDeslOpen=e.target.open},true);
   /* posição ao vivo: atualiza a cada 2 minutos com a aba visível */
   setInterval(()=>{if(REAL.on&&!document.hidden&&LASTC)loadExtras(LASTC.cid)},120000);
 }

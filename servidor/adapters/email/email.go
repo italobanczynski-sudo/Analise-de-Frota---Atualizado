@@ -56,7 +56,7 @@ func (s *smtp_t) Enviar(para, assunto, texto string) error {
 		return fmt.Errorf("email: destinatário inválido")
 	}
 	var msg bytes.Buffer
-	fmt.Fprintf(&msg, "From: %s\r\n", mime.QEncoding.Encode("utf-8", "Retenção Gobrax")+" <"+s.cfg.SMTPRemetente+">")
+	fmt.Fprintf(&msg, "From: %s\r\n", mime.QEncoding.Encode("utf-8", "GO360 · Gobrax")+" <"+s.cfg.SMTPRemetente+">")
 	fmt.Fprintf(&msg, "To: %s\r\n", para)
 	fmt.Fprintf(&msg, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", assunto))
 	fmt.Fprintf(&msg, "Date: %s\r\n", time.Now().Format(time.RFC1123Z))

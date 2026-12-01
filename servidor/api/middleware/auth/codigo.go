@@ -25,7 +25,7 @@ func (m Auth_t) SolicitarCodigo(ctx context.Context) *middleware.Response_t {
 	if r := respostaSemCodigo(err); r != nil {
 		return r
 	}
-	if err := email.NewEmail().Enviar(c.Usuario.Email, "Seu código de acesso: "+c.Codigo, textoCodigo(c)); err != nil {
+	if err := email.NewEmail().Enviar(c.Usuario.Email, "Seu código de acesso ao GO360: "+c.Codigo, textoCodigo(c)); err != nil {
 		logrus.Errorf("email: código para o usuário %d não saiu: %v", c.Usuario.ID, err)
 		return middleware.RetFail(http.StatusServiceUnavailable, "não conseguimos enviar o e-mail agora; tente de novo em alguns minutos")
 	}
@@ -72,7 +72,7 @@ func textoCodigo(c usuario.Codigo_t) string {
 	}
 	return fmt.Sprintf(`%s.
 
-Seu código de acesso à Retenção Gobrax é:
+Seu código de acesso ao GO360 (Gobrax) é:
 
     %s %s
 

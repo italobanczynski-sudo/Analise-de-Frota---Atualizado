@@ -123,9 +123,10 @@ function fleetFromServer(c){
   for(const r of c.motoristas||[]){if(!r.motorista||!r.placa)continue;const k=r.motorista;(cnt[k]=cnt[k]||{})[r.placa]=(cnt[k][r.placa]||0)+1}
   for(const k in cnt)drvPlate[nkey(k)]=Object.entries(cnt[k]).sort((a,b)=>b[1]-a[1])[0][0];
   /* sem motorista vinculado na API: a placa ocupa o lugar do nome (como no painel clássico) */
-  vmap.forEach(v=>{const d=drv[v.id];v.driver=d?Object.entries(d).sort((a,b)=>b[1]-a[1])[0][0]:v.id;v.noDriver=!d;if(d)for(const n in d)if(!drvPlate[nkey(n)])drvPlate[nkey(n)]=v.id});
+  vmap.forEach(v=>{const d=drv[v.id];v.drvCnt=d||null;v.driver=d?Object.entries(d).sort((a,b)=>b[1]-a[1])[0][0]:v.id;v.noDriver=!d;if(d)for(const n in d)if(!drvPlate[nkey(n)])drvPlate[nkey(n)]=v.id});
   recs.sort((a,b)=>a.t-b.t);
   const vehicles=[...vmap.values()].sort((a,b)=>a.id.localeCompare(b.id));
+  deslInicial(c);
   return{vehicles,recs,lastComm,drvPlate,prem:c.premiacoes||[],srvId:c.id,drv:driversFromServer(c,premNota)};
 }
 /* Frota de motoristas (tela Motoristas): uma linha por pessoa, com o dado só do tempo do vínculo dela com cada veículo
@@ -155,6 +156,57 @@ function driversFromServer(c,premNota){
 function clientsFromServer(raw){
   return raw.map(c=>{const f=fleetFromServer(c);const first=f.recs.length?f.recs[0].date:null;
     return{id:String(c.id),srvId:c.id,name:c.nome,vehicles:f.vehicles.length,units:f.vehicles.length,unit:DEFAULT_RULES.defUnit,start:first,_fleet:f}}).filter(c=>c.start);
+}
+
+/* ---------- Motoristas desligados ----------
+   Desligado sai das telas de motoristas (listas, rankings, premiação, mensagens, gráficos por motorista, busca);
+   os totais da frota e de cada veículo continuam com o que ele rodou. O painel sabe quem é desligado por:
+   - /painel/dados, se o servidor mandar (campo "desligados" do cliente ou "desligado" em cada motorista);
+   - /clientes/:id/condutores/desligados (CS e administrador), lido ao abrir o cliente; servidor antigo: "desligado"
+     em cada item de /clientes/:id/condutores.
+   O servidor já tira os desligados de motoristas e premiações de /painel/dados (e deixa o motorista vazio nos registros
+   do veículo, com km e litros); o filtro daqui cobre o servidor antigo e a hora entre desligar e recarregar os dados. */
+const DESL={};
+const deslDe=cid=>DESL[realCid(cid)]||(DESL[realCid(cid)]=new Set());
+const isDesl=(cid,nome)=>!!nome&&deslDe(cid).has(nkey(nome));
+function deslInicial(c){
+  const set=deslDe(String(c.id));
+  for(const d of c.desligados||[]){const n=typeof d==='string'?d:d&&d.motorista;if(n)set.add(nkey(n))}
+  for(const r of (c.motoristas||[]).concat(c.condutores||[]))if(r&&r.desligado&&r.motorista)set.add(nkey(r.motorista));
+}
+/* marca ou desmarca e refaz a frota de motoristas (tela Desligar/Reativar) */
+function setDesl(cid,nome,on){const s=deslDe(cid),k=nkey(nome);if(on)s.add(k);else s.delete(k);aplicaDesl(cid);DB.bump()}
+/* condutores (ativos) + desligados numa lista só, para a tela Telefones; também marca os desligados no filtro */
+async function buscaCondutores(cid){
+  const def=CLIENT_DEFS.find(c=>c.id===cid);
+  const [ativos,desl]=await Promise.all([Gobrax.api.getPhones(cid),srv('/api/v1/clientes/'+def.srvId+'/condutores/desligados').catch(()=>null)]);
+  const lista=(ativos||[]).filter(c=>c&&c.motorista);const ja=new Set(lista.map(c=>nkey(c.motorista)));
+  for(const d of desl||[]){if(!d||!d.motorista)continue;const k=nkey(d.motorista);
+    if(ja.has(k)){const c=lista.find(x=>nkey(x.motorista)===k);c.desligado=true;c.desligado_em=d.desligado_em;continue}
+    ja.add(k);lista.push({motorista:d.motorista,telefone:'',dias:0,desligado:true,desligado_em:d.desligado_em||null})}
+  const s=deslDe(cid);if(desl)s.clear();lista.forEach(c=>{if(c.desligado)s.add(nkey(c.motorista))});
+  return lista;
+}
+/* lê os desligados ao abrir o cliente (só CS e administrador; o leitor depende do filtro do servidor) */
+async function carregaDesligados(cid){
+  if(!REAL.on||!(REAL.eu&&REAL.eu.papel!=='leitor')||typeof CONDS==='undefined'||CONDS[cid]&&CONDS[cid].lista)return;
+  try{CONDS[cid]={lista:await buscaCondutores(cid)}}catch(e){}
+}
+/* depois de desligar ou reativar: busca /painel/dados de novo (o servidor tira ou devolve o motorista) e refaz o cliente */
+async function recarregaDados(cid){
+  if(!REAL.on)return;const novos=await Gobrax.api.getClients();const n=novos.find(c=>c.id===cid),def=CLIENT_DEFS.find(c=>c.id===cid);
+  if(!n||!def)return;def._fleet=n._fleet;delete DB.fleets[cid];delete DB.fleets[cid+DRV_SUF];DB.bump();await DB.load(cid);
+}
+/* frota de motoristas sem os desligados; veículo cujo motorista principal foi desligado mostra o próximo que mais dirigiu */
+function aplicaDesl(cid){
+  const f=DB.fleets[cid];if(!f)return;const s=deslDe(cid),fora=n=>s.has(nkey(n));
+  f.vehicles.forEach(v=>{if(!v.drvCnt)return;const e=Object.entries(v.drvCnt).filter(x=>!fora(x[0])).sort((a,b)=>b[1]-a[1]);v.driver=e.length?e[0][0]:v.id;v.drvDesl=!e.length});
+  const all=f.drvAll||(f.drvAll=f.drv);if(!all){delete DB.fleets[cid+DRV_SUF];return}
+  const vehicles=all.vehicles.filter(v=>!fora(v.id));
+  if(!vehicles.length){delete DB.fleets[cid+DRV_SUF];f.drv=null;return}
+  const drvPlate={};for(const k in all.drvPlate)if(!s.has(k))drvPlate[k]=all.drvPlate[k];
+  const d={...all,vehicles,recs:s.size?all.recs.filter(r=>!fora(r.veh)):all.recs,drvPlate,prem:(all.prem||[]).filter(p=>!fora(p.motorista))};
+  d.byId=Object.fromEntries(vehicles.map(v=>[v.id,v]));f.drv=d;DB.fleets[cid+DRV_SUF]=d;
 }
 
 /* ---------- Adaptador ---------- */
@@ -237,9 +289,10 @@ async function salvarContrato(def,unit,units){
 
 /* ---------- Banco em memória ---------- */
 const DB={fleets:{},cache:new Map(),ver:0,
-  async load(id){if(!this.fleets[id]){const f=this.fleets[id]=await Gobrax.api.getFleet(id);f.byId=Object.fromEntries(f.vehicles.map(v=>[v.id,v]));
-    /* motoristas (só no servidor): registrados como um cliente à parte, id + DRV_SUF */
-    if(f.drv&&f.drv.vehicles.length){f.drv.byId=Object.fromEntries(f.drv.vehicles.map(v=>[v.id,v]));this.fleets[id+DRV_SUF]=f.drv}}return this.fleets[id]},
+  async load(id){if(!this.fleets[id]){const f=await Gobrax.api.getFleet(id);f.byId=Object.fromEntries(f.vehicles.map(v=>[v.id,v]));
+    /* motoristas (só no servidor): registrados como um cliente à parte, id + DRV_SUF, já sem os desligados */
+    await carregaDesligados(id);this.fleets[id]=f;
+    if(f.drv&&f.drv.vehicles.length)aplicaDesl(id);else f.drv=null}return this.fleets[id]},
   bump(){this.ver++;this.cache.clear()}
 };
 const flagId=(cid,r)=>cid+':'+r.veh+':'+r.t;
@@ -314,25 +367,25 @@ function weeklySeries(cid,store,from,to){
 }
 
 /* ---------- Períodos ---------- */
-function resolvePeriod(st){
-  const p=st.period;let from,to=T0;
-  if(p.preset==='7d')from=T0-6;else if(p.preset==='30d')from=T0-29;else if(p.preset==='90d')from=T0-89;
+function resolvePeriod(st,hoje){
+  /* hoje: só para teste (dia em número); na tela é sempre T0 */
+  const H=hoje==null?T0:hoje;const p=st.period;let from,to=H;
+  if(p.preset==='7d')from=H-6;else if(p.preset==='30d')from=H-29;else if(p.preset==='90d')from=H-89;
   else if(p.preset==='custom'){
     /* datas vazias ou invertidas (digitação no meio): últimos 30 dias / ordem trocada, nunca período negativo */
-    const ok=s=>/^\d{4}-\d\d-\d\d$/.test(String(s||''));from=ok(p.from)?dIdx(p.from):T0-29;to=ok(p.to)?dIdx(p.to):T0;
+    const ok=s=>/^\d{4}-\d\d-\d\d$/.test(String(s||''));from=ok(p.from)?dIdx(p.from):H-29;to=ok(p.to)?dIdx(p.to):H;
     if(from>to){const x=from;from=to;to=x}}
-  else{const d=new Date(T0*DAY);from=dIdx(d.toISOString().slice(0,8)+'01')}
+  else{const d=new Date(H*DAY);from=dIdx(d.toISOString().slice(0,8)+'01')}
   const len=to-from+1;let cf,ct,cl;
-  if(st.compare==='mes'){const d=new Date(from*DAY);
-    /* período que começa no dia 1 (Mês atual): o mês anterior inteiro. Outros (7, 30, 90 dias, personalizado): a mesma
-       janela um mês antes (dia limitado ao fim do mês), sem encostar no período atual. Antes, "7 dias" comparava com
-       ~55 dias (do dia 1 do mês anterior até a véspera). */
+  if(st.compare==='mes'){
+    /* mês anterior = os MESMOS DIAS um mês antes (dia limitado ao fim daquele mês), sem encostar no período atual.
+       Mês atual de 01/12 a 05/12 compara com 01/11 a 05/11; de 01/03 a 31/03, com 01/02 a 28/02 (ou 29/02).
+       Antes, "Mês atual" comparava com o mês anterior inteiro e "7 dias" com ~55 dias. */
     const back=t=>{const x=new Date(t*DAY),y=x.getUTCFullYear(),m=x.getUTCMonth(),fimAnt=new Date(Date.UTC(y,m,0)).getUTCDate();return Math.round(Date.UTC(y,m-1,Math.min(x.getUTCDate(),fimAnt))/DAY)};
-    if(d.getUTCDate()===1){cf=Math.round(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,1)/DAY);ct=from-1}
-    else{cf=back(from);ct=Math.min(back(to),from-1)}
-    cl='mês anterior ('+fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct))+')'}
+    cf=back(from);ct=Math.min(back(to),from-1);
+    cl='mesmos dias do mês anterior ('+fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct))+')'}
   else{ct=from-1;cf=ct-len+1;cl='período anterior ('+fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct))+')'}
-  return{from,to,len,cf,ct,clen:ct-cf+1,label:fmt.dm(dIso(from))+' a '+fmt.dm(dIso(to)),cmpLabel:cl};
+  return{from,to,len,cf,ct,clen:ct-cf+1,label:fmt.dm(dIso(from))+' a '+fmt.dm(dIso(to)),cmpLabel:cl,cmpArt:(st.compare==='mes'?'os ':'o ')+cl};
 }
 
 /* ---------- Índice de risco (regras da plataforma) ---------- */
@@ -482,7 +535,7 @@ function premiacao(cid,store,ym){
     /* nota fora de 0 a 100 ou não numérica fica de fora (a mesma regra de premFleet e da nota diária) */
     const okN=p=>{const n=nv(p.nota);return n!=null&&n>=0&&n<=100};
     const prevBy={};f.prem.filter(p=>p.mes===pym&&okN(p)).forEach(p=>prevBy[nkey(p.motorista)]=Math.round(nv(p.nota)));
-    return f.prem.filter(p=>p.mes===ym&&okN(p)).map(p=>({id:f.drvPlate[nkey(p.motorista)]||p.motorista,name:p.motorista,score:Math.round(nv(p.nota)),prev:prevBy[nkey(p.motorista)]??null,km:nv(p.km)||0,bonus:nv(p.premio)||0,official:true})).sort((x,y)=>y.score-x.score);
+    return f.prem.filter(p=>p.mes===ym&&okN(p)&&!isDesl(cid,p.motorista)).map(p=>({id:f.drvPlate[nkey(p.motorista)]||p.motorista,name:p.motorista,score:Math.round(nv(p.nota)),prev:prevBy[nkey(p.motorista)]??null,km:nv(p.km)||0,bonus:nv(p.premio)||0,official:true})).sort((x,y)=>y.score-x.score);
   }
   const rs=validRecs(cid,store).filter(r=>r.date.slice(0,7)===ym);const by={};
   for(const r of rs)(by[r.veh]=by[r.veh]||[]).push(r);

@@ -17,5 +17,10 @@ func (m Frota_t) Registros(ctx context.Context) *middleware.Response_t {
 	if err != nil {
 		return middleware.RetErro(err)
 	}
-	return middleware.RetOkData(regs)
+	// o veículo continua com tudo o que rodou; só o nome do motorista desligado sai
+	filtro, err := filtroDesligados(ctx, m.ClienteID)
+	if err != nil {
+		return middleware.RetErro(err)
+	}
+	return middleware.RetOkData(filtro.Veiculos(regs))
 }

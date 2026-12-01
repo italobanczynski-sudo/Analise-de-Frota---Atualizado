@@ -1,4 +1,4 @@
-# Análise de Frota (Gobrax)
+# GO360 · Gobrax (repositório Análise de Frota)
 
 A plataforma (login, painel, busca automática na API Gobrax e rastro da frota) está no **Render**: https://analise-de-frota.onrender.com . O painel fica em `/painel` (código em [painel-v2/](painel-v2/README.md)).
 

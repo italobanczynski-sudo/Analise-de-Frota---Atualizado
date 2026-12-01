@@ -136,3 +136,12 @@ func Enviadas(c *gin.Context) {
 	}
 	controller.Response(c, mwmensagem.Mensagem_t{ClienteID: id}.Enviadas(c.Request.Context()))
 }
+
+// Desligados: GET /api/v1/clientes/:id/condutores/desligados (motoristas desligados, para reativar)
+func Desligados(c *gin.Context) {
+	id, ok := controller.IDParam(c)
+	if !ok {
+		return
+	}
+	controller.Response(c, mwmensagem.Mensagem_t{ClienteID: id}.Desligados(c.Request.Context()))
+}

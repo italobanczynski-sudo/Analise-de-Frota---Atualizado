@@ -130,7 +130,6 @@ function shell(){
   <div class="main"><header class="topbar" id="topbar"><button class="ctl icon menu-btn" data-act="menu" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar">${ico('menu',18)}</button>
     <div class="greet" id="greet" aria-live="off">${saudacaoHtml()}</div>
     <div style="flex:1"></div>${badge}
-    <div class="search">${ico('search',18)}<input id="gs" type="search" placeholder="Buscar placa ou condutor ( / )" autocomplete="off" aria-label="Buscar placa ou condutor" aria-keyshortcuts="/"><div class="sres" id="sres"></div></div>
     <div class="relative"><select class="ctl" id="clientSel" aria-label="Cliente"></select></div>
     <div class="relative"><button class="ctl" data-act="pop" data-p="period" id="periodBtn"></button><div class="pop" id="pop-period"></div></div>
     <div class="relative"><button class="ctl diesel" data-act="pop" data-p="diesel" id="dieselBtn" title="Preço do diesel usado nos cálculos"></button><div class="pop" id="pop-diesel" style="min-width:300px;max-height:70vh;overflow:auto"></div></div>
@@ -249,6 +248,7 @@ const ACT={
   'fleet-filial':el=>{S.u.fleetFilial=el.dataset.v;go()},
   'fleet-rank':el=>{S.u.fleetRank=el.dataset.v;go()},
   'veh-open':el=>openVehicle(LASTC,el.dataset.id),
+  'cal-day':el=>openCalDay(el),
   'drv-tab':el=>tabGo('drvTab',el.dataset.v),
   'drv-det':el=>{S.u.drvDet=el.dataset.v;refreshDetail()},
   'drv-sel':el=>{S.u.drvSel=el.dataset.id;refreshDetail()},
@@ -331,7 +331,6 @@ function bind(){
   document.addEventListener('click',async e=>{
     const el=e.target.closest('[data-act]');
     if(!e.target.closest('.relative'))closePops();
-    if(!e.target.closest('.search'))$('#sres').classList.remove('open');
     if($('#sidebar').classList.contains('open')&&!e.target.closest('#sidebar,[data-act=menu]'))setMenu(false);
     if(!el)return;const a=ACT[el.dataset.act];if(!a)return;
     if(!(el.tagName==='A'&&el.getAttribute('href')))e.preventDefault();
@@ -357,14 +356,7 @@ function bind(){
   window.addEventListener('resize',()=>{clearTimeout(bind.rz);bind.rz=setTimeout(()=>fitCharts(document,true),180)});
   window.addEventListener('hashchange',()=>{const {path,q}=parseHash();const t=TABKEY[path];if(t&&q.aba&&t[1][q.aba]){S.u[t[0]]=t[1][q.aba]===1?q.aba:t[1][q.aba]}closeOv();closePops();setMenu(false);render({skeleton:false})});
   /* busca global */
-  const gs=$('#gs'),sres=$('#sres');
-  gs.addEventListener('input',()=>{const q=gs.value.trim().toLowerCase();if(q.length<2){sres.classList.remove('open');return}
-    const D=drvCtx(LASTC);const has=v=>v.id.toLowerCase().includes(q)||v.driver.toLowerCase().includes(q)||(v.plates||[]).some(p=>p.toLowerCase().includes(q));
-    const rs=(D?D.fleet.vehicles:[]).filter(has).slice(0,8);
-    sres.innerHTML=rs.length?rs.map(v=>`<button data-act="gs-pick" data-id="${esc(v.id)}"><div class="ava">${initials(v.driver)}</div><div><b>${esc(v.driver)}</b><div class="xs muted">${esc(vSub(v))}</div></div></button>`).join(''):'<div class="empty"><b>Nada encontrado</b></div>';sres.classList.add('open')});
-  gs.addEventListener('keydown',e=>{if(e.key==='Enter'){const b=$('button',sres);if(b)b.click()}if(e.key==='Escape'){sres.classList.remove('open');gs.blur()}});
-  ACT['gs-pick']=el=>{gs.value='';sres.classList.remove('open');ACT['drv-open'](el)};
-  document.addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();gs.focus()}if(e.key==='Escape'){closeOv();closePops();setMenu(false)}
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeOv();closePops();setMenu(false)}
     /* linhas, cartões e barras clicáveis (div/tr com data-act) também abrem pelo teclado */
     if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('[data-act]:not(button):not(a):not(input):not(select):not(textarea):not(label)')){e.preventDefault();e.target.click()}});
   /* tooltip */

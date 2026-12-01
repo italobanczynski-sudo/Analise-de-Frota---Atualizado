@@ -100,7 +100,7 @@ function bandBadge(b){return`<span class="badge ${b==='ALTO'?'bad':b==='MÉDIO'?
 
 /* ---------- Overlays ---------- */
 const ovRoot=()=>$('#ov');
-function closeOv(){const r=ovRoot();if(!r)return;const d=$('.drawer',r),m=$('.modal',r);[d,m].forEach(e=>e&&(e.style.transition='opacity .2s,transform .3s',e.style.opacity='0'));if(d)d.style.transform='translateX(100%)';setTimeout(()=>r.innerHTML='',200)}
+function closeOv(){const r=ovRoot();if(!r)return;const d=$('.drawer',r),m=$('.modal',r);[d,m].forEach(e=>e&&(e.style.transition='opacity .2s,transform .3s',e.style.opacity='0'));if(d)d.style.transform='translateX(100%)';setTimeout(()=>r.innerHTML='',200);/* volta o foco para quem abriu (ex.: o dia do calendário) */const f=closeOv.back;closeOv.back=null;if(f&&document.contains(f))try{f.focus({preventScroll:true})}catch(e){}}
 function openDrawer(html){ovRoot().innerHTML=`<div class="scrim" data-act="ov-close"></div><aside class="drawer" role="dialog" aria-modal="true">${html}</aside>`;const d=$('.drawer');d.focus&&d.setAttribute('tabindex','-1');enhance(d,true)}
 function openModal(html){ovRoot().innerHTML=`<div class="scrim" data-act="ov-close"></div><div class="modal" role="dialog" aria-modal="true">${html}</div>`;enhance($('.modal'),true);const i=$('.modal input,.modal textarea,.modal select');i&&i.focus()}
 function toast(msg){const r=$('#toasts');const t=document.createElement('div');t.className='toast';t.textContent=msg;r.appendChild(t);setTimeout(()=>{t.classList.add('out');setTimeout(()=>t.remove(),300)},3200)}

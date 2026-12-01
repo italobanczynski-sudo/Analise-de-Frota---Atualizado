@@ -125,8 +125,11 @@ function dotCal(from,to,get,m){
     const mes=dIso(t).slice(0,7);if(mes!==mesAnt){mesAnt=mes;const fimMes=Math.min(to,Math.round(Date.UTC(+mes.slice(0,4),+mes.slice(5),1)/DAY)-1);
       /* mês com menos de 2 semanas no início do calendário: sem nome, senão encosta no nome do mês seguinte */
       if(!(t===from&&fimMes-t<13))h+=`<span class="dl-l" style="grid-row:1;grid-column:${col}/span 4;font-weight:600;color:var(--text)">${MESES[+mes.slice(5)-1]}</span>`}
-    const cl=v==null?'e':v>=m.f[0]?'g':v>=m.f[1]?'y':'r';const tip=r?`<b>${fmt.dmy(dIso(t))}</b><br>${esc(m.name)}: ${v==null?'sem dado':fmt.n(v,m.d)+m.u}${r.extra?'<br>'+r.extra:''}`:`${fmt.dmy(dIso(t))} · sem rodagem`;
-    h+=`<i class="d ${cl}" style="grid-row:${row};grid-column:${col};--i:${Math.min(t-from,60)}" data-tt="${esc(tip)}"></i>`}
+    const cl=calCls(v,m);const tip=r?`<b>${fmt.dmy(dIso(t))}</b><br>${esc(m.name)}: ${v==null?'sem dado':fmt.n(v,m.d)+m.u}${r.extra?'<br>'+r.extra:''}`:`${fmt.dmy(dIso(t))} · sem rodagem`;
+    /* com m.cal o dia vira botão: clique (ou Enter) abre o desempenho do dia */
+    const lbl=`${fmt.dmy(dIso(t))}, ${DIAS_SEM[wdOf(t)]}: ${r?esc(m.name)+' '+(v==null?'sem dado':fmt.n(v,m.d)+m.u):'sem rodagem'}`;
+    const act=m.cal?` data-act="cal-day" data-c="${esc(m.cal)}" data-t="${t}" tabindex="0" role="button" aria-label="${lbl}"`:'';
+    h+=`<i class="d ${cl}" style="grid-row:${row};grid-column:${col};--i:${Math.min(t-from,60)}" data-tt="${esc(tip)}"${act}></i>`}
   const z=wk>9?15:24;/* muitas semanas: pontos menores para o calendário caber no cartão */
   return`<div class="dotcal${wk>9?' sm':''}" style="grid-template-columns:30px repeat(${wk},${z}px);grid-template-rows:18px repeat(7,${z}px)">${h}</div><div class="leg" style="margin-top:14px"><span><i style="background:var(--ok);border-radius:99px"></i>${m.leg[0]}</span><span><i style="background:var(--warn);border-radius:99px"></i>${m.leg[1]}</span><span><i style="background:var(--bad);border-radius:99px"></i>${m.leg[2]}</span><span><i style="background:var(--soft);border-radius:99px"></i>Sem rodagem ou sem dado</span></div>`;
 }
@@ -141,8 +144,70 @@ function calBlock(C,id){
   else if(has('green'))m={k:'green',name:'Faixa verde',d:0,u:'%',f:[85,55],leg:['85%+','55% a 84%','Abaixo de 55%']};
   else{const a=aggregate(validRecs(C.cid,ST).filter(r=>r.t>=from&&r.t<=to&&(!id||r.veh===id))).kmpl||0;
     m={k:'kmpl',name:'Consumo',d:2,u:' km/l',f:[a*1.02,a*.98],leg:['Acima da média ('+fmt.n(a,2)+' km/l)','Na média','Abaixo da média']}}
+  m.cal=C.cid+'|'+(id||'');CALS.set(m.cal,{cid:C.cid,id:id||null,m});
   const html=dotCal(from,to,t=>{const d=ds[t-from];return d&&d.a?{val:d.a[m.k],extra:fmt.n(d.a.km,0)+' km · '+fmt.kmpl(d.a.kmpl)+' km/l'}:null},m);
-  return{html,sub:`Últimos 3 meses (${fmt.dm(dIso(from))} a ${fmt.dm(dIso(to))}). Cada dia colorido pel${m.k==='kmpl'||m.k==='ifv'?'o':'a'} ${m.name.toLowerCase()}. Passe o mouse para ver o valor.`};
+  const quem=!id?'da frota':C.byDrv?'do motorista':'do veículo';
+  return{html,sub:`Últimos 3 meses (${fmt.dm(dIso(from))} a ${fmt.dm(dIso(to))}). Cada dia colorido pel${m.k==='kmpl'||m.k==='ifv'?'o':'a'} ${m.name.toLowerCase()}. Passe o mouse para ver o valor; clique no dia para ver o desempenho ${quem} naquele dia.`};
+}
+const calCls=(v,m)=>v==null?'e':v>=m.f[0]?'g':v>=m.f[1]?'y':'r';
+const DIAS_SEM=['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
+/* calendários na tela: chave "cid|id" → contexto e indicador do ponto (o clique refaz as contas com os mesmos dados) */
+const CALS=new Map();
+
+/* ---------- Dia do calendário: desempenho do dia (frota inteira, ou só do veículo/motorista do calendário) ----------
+   Valor do cabeçalho = a mesma conta do ponto (dailySeries/aggregate do contexto do calendário).
+   Resumo da frota = todos os veículos (os totais da frota continuam com o que os desligados rodaram).
+   Lista = motoristas do dia (vínculos da API, já sem os desligados) e, por placa, os veículos que rodaram sem motorista. */
+function calDay(key,t){
+  const k=CALS.get(key);if(!k)return null;const {cid,id,m}=k;
+  const vcid=realCid(cid),dcid=vcid+DRV_SUF,porMot=cid!==vcid,temMot=!!DB.fleets[dcid];
+  const doDia=(c,f)=>DB.fleets[c]?validRecs(c,ST).filter(r=>r.t===t&&(!f||f(r))):[];
+  const own=doDia(cid,id?r=>r.veh===id:null);const a=own.length?aggregate(own):null;const val=a?a[m.k]:null;
+  const sumRecs=id?own:doDia(vcid);const s=sumRecs.length?aggregate(sumRecs):null;
+  const placas=new Set(sumRecs.map(r=>porMot&&id?r.pl:r.veh).filter(Boolean));
+  const grupo=(rs,kf)=>{const g=new Map();for(const r of rs){const x=kf(r);if(!x)continue;if(!g.has(x))g.set(x,[]);g.get(x).push(r)}return g};
+  const items=[];const vById=DB.fleets[vcid]?DB.fleets[vcid].byId:{};
+  const itemVeh=(p,rs,sub)=>{const v=vById[p]||{};const nome=!v.noDriver&&v.driver&&v.driver!==p&&!isDesl(vcid,v.driver)&&!temMot?v.driver:p;items.push({act:'veh-open',id:p,nome,sub:sub||(nome!==p?p:'sem motorista identificado'),a:aggregate(rs)})};
+  const itemMot=(n,rs)=>{const pl=[...new Set(rs.map(r=>r.pl).filter(Boolean))];items.push({act:'drv-open',id:n,nome:n,sub:pl.length?pl.join(', '):'sem placa',a:aggregate(rs)})};
+  if(s){
+    if(id&&porMot)grupo(own,r=>r.pl).forEach((rs,p)=>itemVeh(p,rs,'dirigido por '+id));
+    else{
+      const mot=temMot?doDia(dcid,id?r=>r.pl===id:null):[];
+      grupo(mot,r=>r.veh).forEach((rs,n)=>itemMot(n,rs));
+      const cobertas=new Set(mot.map(r=>r.pl));
+      grupo(sumRecs,r=>r.veh).forEach((rs,p)=>{if(cobertas.has(p))return;const sem=rs.filter(r=>!(r.drv&&isDesl(vcid,r.drv)));if(sem.length)itemVeh(p,sem)});
+    }
+  }
+  /* piores primeiro pelo indicador do calendário; sem o indicador no fim; empate: mais km primeiro */
+  items.forEach(x=>{x.v=x.a[m.k];x.cl=calCls(x.v,m)});
+  items.sort((x,y)=>(x.v==null)-(y.v==null)||(x.v!=null&&x.v-y.v)||y.a.km-x.a.km);
+  return{t,cid,id,m,val,a,s,placas:placas.size,items,porMot,vcid};
+}
+function calDayHtml(D){
+  const {m,s}=D;const def=CLIENT_DEFS.find(c=>c.id===D.vcid)||{};const iso=dIso(D.t);
+  const cor={g:'var(--ok)',y:'var(--warn)',r:'var(--bad)',e:'var(--soft)'},corT={g:'var(--ok-t)',y:'var(--warn-t)',r:'var(--bad-t)',e:'var(--muted)'},bd={g:'ok',y:'warn',r:'bad',e:'n'};
+  const fv=v=>fmt.n(v,m.d)+m.u;const cl=calCls(D.val,m);const faixa=cl==='e'?'':m.leg[{g:0,y:1,r:2}[cl]];
+  const quem=D.id?(D.porMot?'Motorista '+D.id:'Veículo '+D.id):(def.name?def.name+' · ':'')+'frota inteira';
+  const head=`<div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start"><div style="min-width:0"><div class="tag">Desempenho do dia</div><h2 id="cday-t" style="font-size:24px;font-weight:900;margin:2px 0">${fmt.dmy(iso)}</h2><div class="muted">${DIAS_SEM[wdOf(D.t)]} · ${esc(quem)}</div></div><button class="btn ghost sm" data-act="ov-close" aria-label="Fechar">${ico('x',14)}</button></div>`;
+  if(!s)return head+`<div class="card empty" style="margin-top:16px"><b>Sem rodagem neste dia</b>${D.id?'Nenhum registro válido deste '+(D.porMot?'motorista':'veículo')+' no dia.':'Nenhum veículo da frota com registro válido no dia.'}</div><div class="row" style="margin-top:16px"><button class="btn ghost" data-act="ov-close">Fechar</button></div>`;
+  const ind=`<div class="cday-ind"><i style="background:${cor[cl]}"></i><div><div class="tag">${esc(m.name)}${D.id?'':' da frota'}</div><div class="num cday-v" style="color:${corT[cl]}">${D.val==null?'sem dado':fv(D.val)}</div></div>${faixa?`<span class="badge ${bd[cl]}">${esc(faixa)}</span>`:''}</div>${D.porMot&&!D.id?'<div class="xs muted" style="margin:-6px 0 12px">Valor do ponto no calendário dos motoristas (registros de cada vínculo). O resumo abaixo soma todos os veículos da frota.</div>':''}`;
+  const kp=(t,v,sub)=>`<div class="kpi flat"><div class="tag">${t}</div><div class="v">${v}</div>${sub?`<div class="xs muted">${sub}</div>`:''}</div>`;
+  const ks=[kp(D.porMot&&D.id?'Veículos dirigidos':'Veículos que rodaram',String(D.placas)),kp('Km rodados',fmt.n(s.km,0)+' km'),kp('Diesel consumido',fmt.n(s.l,0)+' L'),kp('Média de consumo',fmt.kmpl(s.kmpl)+' km/l')];
+  if(s.scd!=null)ks.push(kp('Nota do dia',fmt.n(s.scd,0)));
+  if(s.green!=null)ks.push(kp('Faixa verde',fInd(INDK.green,s.green)));
+  if(s.ifv!=null)ks.push(kp('Início da faixa verde',fmt.n(s.ifv,1)+'%'));
+  if(s.idle!=null)ks.push(kp('Motor ligado parado',fInd(INDK.idle,s.idle),s.hm?fmt.n(s.idleH,1)+' h de '+fmt.n(s.hm,1)+' h ligado':''));
+  if(s.br100!=null)ks.push(kp('Freadas a cada 100 km',fmt.n(s.br100,1),fmt.n(s.br,0)+' freada'+(Math.round(s.br)===1?'':'s')+(s.brh100!=null?' · '+fmt.n(s.brh,0)+' em alta vel.':'')));
+  const titL=D.id?(D.porMot?'Veículos que ele dirigiu':'Quem dirigiu'):'Motoristas e veículos';
+  const list=D.items.length?D.items.map((x,i)=>`<div class="li" data-act="${x.act}" data-id="${esc(x.id)}" tabindex="0" role="button" aria-label="${esc(x.nome)}: ${esc(m.name)} ${x.v==null?'sem dado':fv(x.v)}, ${fmt.n(x.a.km,0)} km" style="--i:${Math.min(i,12)}"><div class="ava">${x.act==='veh-open'&&x.nome===x.id?ico('truck',16):initials(x.nome)}</div><div style="flex:1;min-width:0"><b class="cday-n">${esc(x.nome)}</b><span class="xs muted cday-n">${esc(x.sub)} · ${fmt.n(x.a.km,0)} km · ${fmt.kmpl(x.a.kmpl)} km/l</span></div><div class="cday-r"><i style="background:${cor[x.cl]}"></i><b class="num" style="color:${corT[x.cl]}">${x.v==null?'sem dado':fv(x.v)}</b></div></div>`).join('')
+    :`<div class="empty"><b>Ninguém para listar</b>Os registros do dia não têm motorista ativo nem placa identificada.</div>`;
+  return head+`<div class="card" style="margin:16px 0">${ind}<div class="cday-k">${ks.join('')}</div></div>
+  <div class="card">${cardH(titL,`${D.items.length} no dia · do pior para o melhor ${m.name.toLowerCase()} · clique para abrir`)}<div class="stack" style="gap:2px">${list}</div></div>
+  <div class="row" style="margin-top:16px"><button class="btn ghost" data-act="ov-close">Fechar</button></div>`;
+}
+function openCalDay(el){
+  const D=calDay(el.dataset.c,+el.dataset.t);if(!D)return;closeOv.back=el;
+  openDrawer(calDayHtml(D));const d=$('.drawer');if(d){d.setAttribute('aria-labelledby','cday-t');d.classList.add('cday');const b=$('[data-act=ov-close].btn',d);b&&b.focus({preventScroll:true})}
 }
 
 /* ---------- Barras diárias (hachuradas, destaque no hover) ---------- */
@@ -153,7 +218,9 @@ function dailyBars(vals,labels,o={}){
   let g=`<defs><pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--soft)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--n300)" stroke-width="2.4"/></pattern></defs>`;
   const dk=stp<0.1?2:stp<1?1:0;for(let j=0,nt=Math.round(hi/stp);j<=nt;j++){const k=j*stp;g+=`<line class="grid-l" x1="${pl}" x2="${W-pr}" y1="${y(k)}" y2="${y(k)}"/><text x="${pl-8}" y="${y(k)+4}" text-anchor="end">${fmt.n(k,dk)}</text>`}
   const st=Math.max(1,Math.ceil(n/8));labels.forEach((l,i)=>{if(i%st===0)g+=`<text x="${pl+bw*i+bw/2}" y="${H-8}" text-anchor="middle">${esc(l)}</text>`});
-  const bars=vals.map((x,i)=>x==null?'':`<rect class="dbar" style="--i:${i}" x="${(pl+bw*i+bw*.15).toFixed(1)}" y="${y(x).toFixed(1)}" width="${(bw*.7).toFixed(1)}" height="${(H-pb-y(x)).toFixed(1)}" rx="3" fill="url(#${id})" data-tt="<b>${esc(labels[i])}</b><br>${fmt.n(x,o.d||0)}${o.u||''}"/>`).join('');
+  /* barra com no máximo 56 de largura e centralizada: com poucos dias no período ela não vira um bloco */
+  const bwr=Math.min(bw*.7,56);
+  const bars=vals.map((x,i)=>x==null?'':`<rect class="dbar" style="--i:${i}" x="${(pl+bw*i+(bw-bwr)/2).toFixed(1)}" y="${y(x).toFixed(1)}" width="${bwr.toFixed(1)}" height="${(H-pb-y(x)).toFixed(1)}" rx="3" fill="url(#${id})" data-tt="<b>${esc(labels[i])}</b><br>${fmt.n(x,o.d||0)}${o.u||''}"/>`).join('');
   const avg=o.avg!=null&&isFinite(o.avg)?`<line x1="${pl}" x2="${W-pr}" y1="${y(o.avg)}" y2="${y(o.avg)}" stroke="var(--n500)" stroke-dasharray="5 4" stroke-width="1.5"/>`:'';
   return`<svg class="chart dbars${o._quiet?' noanim':''}" data-cr="${chartReg((q)=>dailyBars(vals,labels,q),o)}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.aria||'Barras por dia')}">${g}${bars}${avg}</svg>`;
 }

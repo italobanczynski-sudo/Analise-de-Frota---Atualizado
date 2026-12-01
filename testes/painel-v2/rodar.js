@@ -132,22 +132,14 @@ function varredura(rotas, longo) {
       rel.push({ r: 'desligado fora · ' + r, len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: /TST3A13/.test(h) });
     });
   });
-  if (/^http/.test(location.protocol)) fila.push(function () {
-    var gs = document.getElementById('gs'); gs.value = 'TST3A13'; gs.dispatchEvent(new Event('input', { bubbles: true }));
-  }, function () {
-    var t = (document.getElementById('sres') || {}).innerText || '';
-    rel.push({ r: 'busca sem o desligado', len: 99, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: /TST3A13/.test(t) || !/Nada encontrado/.test(t) });
-    var gs = document.getElementById('gs'); gs.value = ''; gs.blur(); document.getElementById('sres').classList.remove('open');
-  });
-  // topo: saudação com o nome (plataforma) ou só a saudação (demonstração); atalho "/" ainda abre a busca; título com GO360
+  // topo: saudação com o nome (plataforma) ou só a saudação (demonstração); título com GO360 (a busca saiu do topo)
   fila.push(function () { location.hash = '#/geral'; }, function () {}, function () {
     var g = document.getElementById('greet'), t = g ? g.innerText.trim() : '';
     var esp = /^http/.test(location.protocol) ? /^(Bom dia|Boa tarde|Boa noite), Pessoa( Teste)?$/ : /^(Bom dia|Boa tarde|Boa noite)$/;
     if (document.activeElement) document.activeElement.blur();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
-    var foco = document.activeElement && document.activeElement.id === 'gs';
+    var foco = !document.getElementById('gs');
     var titulo = /GO360/.test(document.title);
-    rel.push({ r: 'topo · saudação "' + t + '", atalho / ' + (foco ? 'ok' : 'falhou') + ', título "' + document.title + '"', len: 99, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !esp.test(t) || !foco || !titulo });
+    rel.push({ r: 'topo · saudação "' + t + '", sem busca no topo ' + (foco ? 'ok' : 'falhou') + ', título "' + document.title + '"', len: 99, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !esp.test(t) || !foco || !titulo });
     if (document.activeElement) document.activeElement.blur();
   });
   // gaveta de veículo e troca de cliente

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+
+	"analisefrota/common/utils"
 )
 
 var (
@@ -36,4 +38,10 @@ func validarToken(token string) error {
 		return ErrTokenEstranho
 	}
 	return nil
+}
+
+// ValidarToken confere o token como o SalvarToken confere (depois de limpar espaços e "Bearer"), sem gravar nada.
+// O cadastro usa antes de criar o cliente: token recusado não deixa um cliente sem token para trás.
+func ValidarToken(token string) error {
+	return validarToken(utils.LimparToken(token))
 }

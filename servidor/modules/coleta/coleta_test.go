@@ -470,3 +470,42 @@ func (s *ColetaSuite) TestLimiteNoTrechoDoMotoristaNaoTrocaAsLinhasEDeixaODiaPar
 	s.Require().NotNil(ultimo)
 	s.Equal("2026-10-23", *ultimo, "24/10 volta inteiro na próxima busca")
 }
+
+func (s *ColetaSuite) TestFalhaDasEstatisticasNaoGastaAPerformanceDoDia() {
+	s.repo.On("Buscar", mock.Anything, int64(1)).Return(coleta_repo.SituacaoRow_t{}, nil)
+	s.api.On("Estatisticas", mock.Anything, "tk", s.diaUTC("2026-10-23"), mock.Anything).Return(nil, gobraxapi.ErroAPI_t{Status: 500})
+	s.api.On("Estatisticas", mock.Anything, "tk", mock.Anything, mock.Anything).Return([]gobraxapi.EstatisticaRec_t{}, nil)
+	s.api.On("Performance", mock.Anything, "tk", mock.Anything, mock.Anything).Return([]gobraxapi.PerformanceRec_t{}, nil)
+	s.repo.On("MarcarFim", mock.Anything, int64(1), coleta.SituacaoOk, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+
+	_, err := s.svc.Executar(s.ctx, 1)
+
+	s.Require().NoError(err)
+	s.api.AssertNotCalled(s.T(), "Performance", mock.Anything, "tk", s.diaUTC("2026-10-23"), mock.Anything)
+	s.api.AssertNumberOfCalls(s.T(), "Performance", 2) // só os dias que serão gravados
+}
+
+func (s *ColetaSuite) TestErroAntesDaBuscaEPrazoVencidoAindaGravamOFim() {
+	s.diario = new(DiarioMock_t)
+	s.svc = coleta.NewColetaCom(coleta.Deps_t{Repo: s.repo, API: s.api, Clientes: s.cli, Diario: s.diario, Odometro: s.odo, Premiacao: s.prem,
+		Agora: func() time.Time { return s.agora }, Dias: 3, Historico: 30, PorBusca: 2})
+	falha := errors.New("banco fora do ar")
+	durante := false
+	s.diario.On("DiasComIndicadores", mock.Anything, int64(1), mock.Anything, mock.Anything).Run(func(mock.Arguments) { durante = coleta.EmAndamento(1) }).Return(map[string]bool{}, falha)
+	s.repo.On("Buscar", mock.Anything, int64(1)).Return(coleta_repo.SituacaoRow_t{}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	var errCtxFim error
+	gravou := false
+	cancel() // o prazo da busca venceu
+	s.repo.On("MarcarFim", mock.Anything, int64(1), coleta.SituacaoErro, falha.Error(), mock.Anything, (*string)(nil), mock.Anything).
+		Run(func(a mock.Arguments) { gravou, errCtxFim = true, a.Get(0).(context.Context).Err() }).Return(nil)
+
+	_, err := s.svc.Executar(ctx, 1)
+
+	s.ErrorIs(err, falha)
+	s.repo.AssertExpectations(s.T())
+	s.Require().True(gravou, "a situação não pode ficar rodando")
+	s.NoError(errCtxFim, "o fim é gravado mesmo com o pedido cancelado")
+	s.True(durante, "a busca em andamento aparece para o pedido manual (409)")
+	s.False(coleta.EmAndamento(1), "a trava do cliente é liberada")
+}

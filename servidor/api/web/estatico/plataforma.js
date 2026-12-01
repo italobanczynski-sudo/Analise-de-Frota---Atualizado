@@ -42,9 +42,13 @@ const SITUACAO = {
   ok: ['Em dia', 'selo-ok'],
   rodando: ['Buscando…', 'selo-atencao'],
   erro: ['Com erro', 'selo-erro'],
+  // a API Gobrax pediu uma pausa: o que veio está salvo e o servidor tenta de novo sozinho
+  aguardando: ['Aguardando a API', 'selo-atencao'],
   nunca: ['Nunca buscado', 'selo-neutro'],
 };
 let espera = null;
+// depois de "Buscar agora", a lista se atualiza por alguns segundos mesmo que a busca ainda não apareça como rodando
+let releituras = 0;
 
 async function carregarClientes() {
   const corpo = $('lista-clientes');
@@ -73,7 +77,7 @@ async function carregarClientes() {
     }
     if (eu.papel === 'admin') acoes.append(el('button', { class: 'btn btn-peq btn-perigo', type: 'button', onclick: () => excluirCliente(c) }, 'Excluir'));
     return el('tr', {},
-      el('td', {}, el('div', { class: 'pessoa' }, el('span', { class: 'avatar', 'aria-hidden': 'true' }, iniciais(c.nome)), el('div', {}, el('b', { text: c.nome }), col.situacao === 'erro' && col.mensagem ? el('span', { text: col.mensagem }) : null))),
+      el('td', {}, el('div', { class: 'pessoa' }, el('span', { class: 'avatar', 'aria-hidden': 'true' }, iniciais(c.nome)), el('div', {}, el('b', { text: c.nome }), (col.situacao === 'erro' || col.situacao === 'aguardando') && col.mensagem ? el('span', { text: col.mensagem }) : null))),
       el('td', {}, selo),
       el('td', { class: 'num', text: diaBR(col.ultimo_dia) }),
       el('td', { class: 'num', text: dataHora(col.terminada_em) }),
@@ -81,7 +85,9 @@ async function carregarClientes() {
   }));
   // enquanto alguma busca roda, atualiza a lista a cada 5 s
   clearTimeout(espera);
-  if (clientes.some((c) => c.coleta && c.coleta.situacao === 'rodando') && !$('sec-clientes').hidden) espera = setTimeout(carregarClientes, 5000);
+  const rodando = clientes.some((c) => c.coleta && c.coleta.situacao === 'rodando');
+  if (releituras > 0) releituras--;
+  if ((rodando || releituras > 0) && !$('sec-clientes').hidden) espera = setTimeout(carregarClientes, rodando ? 5000 : 1500);
 }
 
 async function excluirCliente(c) {
@@ -101,6 +107,8 @@ async function buscarAgora(c) {
   try {
     await api('POST', '/api/v1/clientes/' + c.id + '/coleta');
     toast('Busca de ' + c.nome + ' iniciada.');
+    // a busca começa em segundo plano: a primeira leitura pode vir antes de ela marcar "rodando"
+    releituras = 3;
   } catch (e) {
     toast(e.message, true);
   }

@@ -4,6 +4,8 @@ package gobraxapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,9 +70,44 @@ type Client_t struct {
 	http      *http.Client
 	base      string
 	intervalo time.Duration
-	mu        sync.Mutex           // uma chamada por vez: a API aceita rajada de 10 e depois 1 por segundo
-	bloqueio  map[string]time.Time // caminho → até quando a API pediu para não chamar (429 com espera longa)
-	agora     func() time.Time
+	mu        sync.Mutex // uma chamada por vez: a API aceita rajada de 10 e depois 1 por segundo
+	// caminho + token → até quando a API pediu para não chamar (429 com espera longa). O limite é de cada token:
+	// a pausa pedida para um cliente não pode travar a busca dos outros.
+	bloqueio map[string]time.Time
+	livreEm  time.Time // próxima chamada só depois disto (pausa entre chamadas, também depois de erro ou 404)
+	agora    func() time.Time
+}
+
+// chaveBloqueio identifica o caminho de um token sem guardar o token em si
+func chaveBloqueio(caminho, token string) string {
+	h := sha256.Sum256([]byte(token))
+	return caminho + "|" + hex.EncodeToString(h[:8])
+}
+
+// esperarVez segura a chamada até passar a pausa desde a resposta anterior (respeita o cancelamento)
+func (c *Client_t) esperarVez(ctx context.Context) error {
+	espera := time.Until(c.livreEm)
+	if espera <= 0 {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(espera):
+		return nil
+	}
+}
+
+// segundosRetryAfter lê o Retry-After em segundos ou como data HTTP; sem valor válido, 1 s
+func segundosRetryAfter(v string, agora time.Time) int {
+	v = strings.TrimSpace(v)
+	if s, err := strconv.Atoi(v); err == nil {
+		return max(s, 1)
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		return max(int(t.Sub(agora).Round(time.Second)/time.Second), 1)
+	}
+	return 1
 }
 
 var (
@@ -95,10 +132,14 @@ func NewClientCom(base string, hc *http.Client, intervalo time.Duration) Client_
 func (c *Client_t) get(ctx context.Context, caminho string, params url.Values, token string, destino any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if ate, ok := c.bloqueio[caminho]; ok && c.agora().Before(ate) {
+	chave := chaveBloqueio(caminho, token)
+	if ate, ok := c.bloqueio[chave]; ok && c.agora().Before(ate) {
 		return ErroLimite_t{Caminho: caminho, Ate: ate}
 	}
 	for tentativa := 0; ; tentativa++ {
+		if err := c.esperarVez(ctx); err != nil {
+			return err
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+caminho+"?"+params.Encode(), nil)
 		if err != nil {
 			return err
@@ -106,6 +147,8 @@ func (c *Client_t) get(ctx context.Context, caminho string, params url.Values, t
 		req.Header.Set("Authorization", "Bearer "+token)
 		inicio := time.Now()
 		resp, err := c.http.Do(req)
+		// a pausa vale depois de qualquer resposta: dias sem dado (404) em sequência também contam no limite de 10/s
+		c.livreEm = time.Now().Add(c.intervalo)
 		if err != nil {
 			logrus.Warnf("gobraxapi: %s %s: sem resposta em %s: %v", caminho, params.Get("startDate"), time.Since(inicio).Round(time.Millisecond), err)
 			return fmt.Errorf("sem resposta da API: %w", err)
@@ -115,14 +158,11 @@ func (c *Client_t) get(ctx context.Context, caminho string, params url.Values, t
 		// uma linha por chamada (sem o token): mostra onde a busca demora ou falha
 		logrus.Infof("gobraxapi: %s %s → %d em %s (%d KB)", caminho, params.Get("startDate"), resp.StatusCode, time.Since(inicio).Round(time.Millisecond), len(corpo)/1024)
 		if resp.StatusCode == http.StatusTooManyRequests && tentativa < 8 {
-			espera, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-			if espera < 1 {
-				espera = 1
-			}
+			espera := segundosRetryAfter(resp.Header.Get("Retry-After"), c.agora())
 			logrus.Warnf("gobraxapi: %s: limite de uso (429), a API pediu %ds de espera (tentativa %d de 8)", caminho, espera, tentativa+1)
 			if time.Duration(espera)*time.Second > esperaMaxima {
 				ate := c.agora().Add(time.Duration(espera) * time.Second)
-				c.bloqueio[caminho] = ate
+				c.bloqueio[chave] = ate
 				return ErroLimite_t{Caminho: caminho, Ate: ate}
 			}
 			select {
@@ -135,7 +175,6 @@ func (c *Client_t) get(ctx context.Context, caminho string, params url.Values, t
 		if resp.StatusCode >= 300 {
 			return erroDaResposta(resp.StatusCode, corpo)
 		}
-		time.Sleep(c.intervalo)
 		if err := json.Unmarshal(corpo, destino); err != nil {
 			return fmt.Errorf("resposta da API em formato inesperado: %w", err)
 		}

@@ -1,24 +1,45 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
 
 	"github.com/gin-gonic/gin"
+	"github.com/sirupsen/logrus"
 
 	"analisefrota/api/controller"
 	"analisefrota/api/middleware"
 	mwauth "analisefrota/api/middleware/auth"
 	"analisefrota/environment"
+	"analisefrota/modules/sessao"
 	"analisefrota/modules/usuario"
 )
+
+// identificar diz de quem é o cookie (variável para os testes trocarem o banco)
+var identificar = func(ctx context.Context, token string) (usuario.Usuario_t, error) {
+	return mwauth.Auth_t{Token: token}.Identificar(ctx)
+}
+
+// loginRecusado: a sessão não vale mais (vencida, desconhecida ou pessoa desativada). Outro erro é falha
+// passageira (banco fora): responde 503 sem apagar o cookie, para ninguém ser deslogado por isso.
+func loginRecusado(err error) bool {
+	return errors.Is(err, sessao.ErrSessaoInvalida) || errors.Is(err, usuario.ErrInativo)
+}
+
+const msgSemConferir = "não foi possível conferir o login agora; tente de novo em instantes"
 
 // autenticar exige um login válido (cookie de sessão) e guarda quem é no contexto
 func autenticar() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token, _ := c.Cookie(controller.CookieSessao)
-		u, err := mwauth.Auth_t{Token: token}.Identificar(c.Request.Context())
+		u, err := identificar(c.Request.Context(), token)
+		if err != nil && !loginRecusado(err) {
+			logrus.Errorf("login: conferir a sessão: %v", err)
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"ok": false, "erro": msgSemConferir})
+			return
+		}
 		if err != nil {
 			status := http.StatusUnauthorized
 			if errors.Is(err, usuario.ErrInativo) {
@@ -37,7 +58,15 @@ func autenticar() gin.HandlerFunc {
 func paginaLogada() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token, _ := c.Cookie(controller.CookieSessao)
-		if _, err := (mwauth.Auth_t{Token: token}).Identificar(c.Request.Context()); err != nil {
+		_, err := identificar(c.Request.Context(), token)
+		if err != nil && !loginRecusado(err) {
+			logrus.Errorf("login: conferir a sessão: %v", err)
+			c.Header("Retry-After", "5")
+			c.String(http.StatusServiceUnavailable, "Não foi possível conferir o login agora. Recarregue a página em instantes.")
+			c.Abort()
+			return
+		}
+		if err != nil {
 			controller.LimparCookieSessao(c)
 			c.Redirect(http.StatusFound, "/")
 			c.Abort()

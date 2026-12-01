@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 
 	"analisefrota/modules/sessao"
 	"analisefrota/modules/usuario"
@@ -14,8 +15,11 @@ func (m Auth_t) Identificar(ctx context.Context) (usuario.Usuario_t, error) {
 		return usuario.Usuario_t{}, err
 	}
 	u, err := usuario.NewUsuario().Buscar(ctx, id)
-	if err != nil {
+	if errors.Is(err, usuario.ErrNaoEncontrado) {
 		return usuario.Usuario_t{}, sessao.ErrSessaoInvalida
+	}
+	if err != nil {
+		return usuario.Usuario_t{}, err // falha do banco: não é sessão inválida (a pessoa não pode ser deslogada por isso)
 	}
 	if !u.Ativo {
 		return usuario.Usuario_t{}, usuario.ErrInativo

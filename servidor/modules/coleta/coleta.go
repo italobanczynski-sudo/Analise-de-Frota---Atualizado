@@ -88,22 +88,36 @@ func (c *coleta_t) Executar(ctx context.Context, clienteID int64) (Resultado_t, 
 		return Resultado_t{}, err
 	}
 
+	// o fim é gravado mesmo com o prazo da busca vencido (ctx cancelado): senão a situação ficaria "rodando"
+	// até o servidor reiniciar, e a atualização de hoje pularia o cliente
+	ctxFim, cancelFim := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancelFim()
+
+	var res Resultado_t
+	var ultimoDia string
 	historico, err := c.diasDoHistorico(ctx, clienteID, ini, hoje, agora)
-	if err != nil {
-		return Resultado_t{}, err
+	if err == nil {
+		res, ultimoDia, err = c.buscar(ctx, clienteID, ini, hoje, agora, true, historico)
 	}
-	res, ultimoDia, err := c.buscar(ctx, clienteID, ini, hoje, agora, true, historico)
 	fim := c.d.Agora()
 	if err != nil {
-		_ = c.d.Repo.MarcarFim(ctx, clienteID, SituacaoErro, err.Error(), res.Avisos, nil, fim)
+		if errFim := c.d.Repo.MarcarFim(ctxFim, clienteID, SituacaoErro, err.Error(), res.Avisos, nil, fim); errFim != nil {
+			logrus.Warnf("coleta: cliente %d: não gravei o fim da busca: %v", clienteID, errFim)
+		}
 		return res, err
 	}
 	if res.AguardarAte != nil {
 		c.agendarNovaTentativa(clienteID, *res.AguardarAte)
 		msg := "A API Gobrax pediu uma pausa até " + utils.HoraBR(*res.AguardarAte) + " (Brasília); a busca tenta de novo sozinha nessa hora. " + resumo(res)
-		return res, c.d.Repo.MarcarFim(ctx, clienteID, SituacaoAguardando, msg, res.Avisos, &ultimoDia, fim)
+		return res, c.d.Repo.MarcarFim(ctxFim, clienteID, SituacaoAguardando, msg, res.Avisos, &ultimoDia, fim)
 	}
-	return res, c.d.Repo.MarcarFim(ctx, clienteID, SituacaoOk, resumo(res), res.Avisos, &ultimoDia, fim)
+	return res, c.d.Repo.MarcarFim(ctxFim, clienteID, SituacaoOk, resumo(res), res.Avisos, &ultimoDia, fim)
+}
+
+// EmAndamento diz se há uma busca deste cliente rodando agora neste servidor
+func EmAndamento(clienteID int64) bool {
+	_, ok := emAndamento.Load(clienteID)
+	return ok
 }
 
 // agendarNovaTentativa refaz a busca do cliente logo depois do prazo que a API deu (uma por vez: a trava do cliente segura repetidas)
@@ -132,7 +146,7 @@ func (c *coleta_t) diasDoHistorico(ctx context.Context, clienteID int64, ini, ho
 	if c.d.Historico <= c.d.Dias || c.d.PorBusca <= 0 {
 		return nil, nil
 	}
-	hIni, hFim := utils.SomarDias(hoje, -(c.d.Historico - 1)), utils.SomarDias(ini, -1)
+	hIni, hFim := utils.SomarDias(hoje, -(c.d.Historico-1)), utils.SomarDias(ini, -1)
 	if hFim < hIni {
 		return nil, nil
 	}
@@ -207,8 +221,10 @@ func (c *coleta_t) buscar(ctx context.Context, clienteID int64, ini, hoje string
 				estatFalhou = true
 			}
 		}
+		// sem as estatísticas o dia não é gravado (veja abaixo): não gasta a performance, que tem limite apertado
+		estatFaltou := estatFalhou || (!estatPediu && !fe.semAcesso)
 		var perf []gobraxapi.PerformanceRec_t
-		perfFalhou, perfPediu := false, !fp.desligado
+		perfFalhou, perfPediu := false, !fp.desligado && !estatFaltou
 		if perfPediu {
 			perf, err = c.d.API.Performance(ctx, token, jIni, jFim)
 			switch {

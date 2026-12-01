@@ -4,6 +4,7 @@ package controller
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -64,7 +65,11 @@ func LimparCookieSessao(c *gin.Context) {
 func IDParam(c *gin.Context) (int64, bool) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
-		RetFail(c, "id do cliente inválido")
+		if strings.HasPrefix(c.FullPath(), "/api/v1/usuarios/") {
+			RetFail(c, "id do usuário inválido")
+		} else {
+			RetFail(c, "id do cliente inválido")
+		}
 		return 0, false
 	}
 	return id, true

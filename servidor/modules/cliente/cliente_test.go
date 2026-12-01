@@ -119,3 +119,15 @@ func (s *ClienteSuite) TestExcluirInexistente() {
 }
 
 func TestClienteSuite(t *testing.T) { suite.Run(t, new(ClienteSuite)) }
+
+func TestValidarTokenAntesDeCadastrar(t *testing.T) {
+	if err := cliente.ValidarToken("  Bearer abc.DEF-123_x  "); err != nil {
+		t.Fatalf("token válido (com Bearer e espaços) recusado: %v", err)
+	}
+	if err := cliente.ValidarToken("abc def!"); err != cliente.ErrTokenEstranho {
+		t.Fatalf("esperava ErrTokenEstranho, veio %v", err)
+	}
+	if err := cliente.ValidarToken("   "); err != cliente.ErrTokenVazio {
+		t.Fatalf("esperava ErrTokenVazio, veio %v", err)
+	}
+}

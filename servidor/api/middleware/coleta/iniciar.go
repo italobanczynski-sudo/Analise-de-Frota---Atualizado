@@ -20,6 +20,11 @@ func (m Coleta_t) Iniciar(ctx context.Context) *middleware.Response_t {
 	if !c.TemToken {
 		return middleware.RetErro(modcliente.ErrSemToken)
 	}
+	// a busca automática (ou uma pausa reagendada) pode estar rodando há mais de 30 min: sem esta conferência
+	// a tela recebia 202 e a busca pedida morria na hora com "já em andamento", só no log
+	if modcoleta.EmAndamento(m.ClienteID) {
+		return middleware.RetErro(modcoleta.ErrEmAndamento)
+	}
 	col := modcoleta.NewColeta()
 	if s, err := col.Situacao(ctx, m.ClienteID); err == nil && s.Situacao == modcoleta.SituacaoRodando && s.IniciadaEm != nil && time.Since(*s.IniciadaEm) < 30*time.Minute {
 		return middleware.RetErro(modcoleta.ErrEmAndamento)

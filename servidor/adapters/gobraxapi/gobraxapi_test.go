@@ -126,6 +126,61 @@ func (s *GobraxAPISuite) TestEsperaLongaDesisteEBloqueiaOCaminho() {
 	s.ErrorIs(err, gobraxapi.ErrLimite)
 	s.Equal(1, chamadas, "não chama de novo antes do prazo que a API pediu")
 }
+
+func (s *GobraxAPISuite) TestPausaDeUmTokenNaoTravaOsOutrosClientes() {
+	s.handler = func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer tk-a" {
+			w.Header().Set("Retry-After", "1005")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}
+	_, err := s.api.Performance(context.Background(), "tk-a", time.Now(), time.Now())
+	s.ErrorIs(err, gobraxapi.ErrLimite)
+	_, err = s.api.Performance(context.Background(), "tk-b", time.Now(), time.Now())
+	s.NoError(err, "o limite é de cada token: outro cliente continua buscando")
+}
+
+func (s *GobraxAPISuite) TestRetryAfterEmDataHTTPBloqueiaAteAData() {
+	ate := time.Now().Add(20 * time.Minute).UTC()
+	s.handler = func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", ate.Format(http.TimeFormat))
+		w.WriteHeader(http.StatusTooManyRequests)
+	}
+	_, err := s.api.Performance(context.Background(), "tk", time.Now(), time.Now())
+	var lim gobraxapi.ErroLimite_t
+	s.Require().ErrorAs(err, &lim)
+	s.WithinDuration(ate, lim.Ate, 2*time.Second)
+}
+
+func (s *GobraxAPISuite) TestPausaEntreChamadasValeTambemDepoisDe404() {
+	var chegadas []time.Time
+	s.handler = func(w http.ResponseWriter, r *http.Request) {
+		chegadas = append(chegadas, time.Now())
+		w.WriteHeader(http.StatusNotFound)
+	}
+	api := gobraxapi.NewClientCom(s.srv.URL+"/api/", s.srv.Client(), 100*time.Millisecond)
+	for range 3 {
+		_, err := api.Estatisticas(context.Background(), "tk", time.Now(), time.Now())
+		s.ErrorIs(err, gobraxapi.ErrSemDados)
+	}
+	s.Require().Len(chegadas, 3)
+	for i := 1; i < len(chegadas); i++ {
+		s.GreaterOrEqual(chegadas[i].Sub(chegadas[i-1]), 90*time.Millisecond, "dias sem dado em sequência não podem passar do limite de chamadas")
+	}
+}
+
+func (s *GobraxAPISuite) TestPausaEntreChamadasRespeitaOCancelamento() {
+	s.handler = func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`[]`)) }
+	api := gobraxapi.NewClientCom(s.srv.URL+"/api/", s.srv.Client(), time.Hour)
+	_, err := api.Estatisticas(context.Background(), "tk", time.Now(), time.Now())
+	s.Require().NoError(err)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err = api.Estatisticas(ctx, "tk", time.Now(), time.Now())
+	s.ErrorIs(err, context.DeadlineExceeded)
+}
 func (s *GobraxAPISuite) posicoes() gobraxapi.Posicoes_I {
 	return gobraxapi.NewPosicoesCom(s.srv.URL+"/api/", s.srv.Client(), 0)
 }

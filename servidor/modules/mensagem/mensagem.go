@@ -43,9 +43,9 @@ type Deps_t struct {
 	Telefones mensagem_repo.Telefones_I
 	// Desligados: nil vale como nenhum desligado
 	Desligados mensagem_repo.Desligados_I
-	Diario    diario.Service_I
-	Premiacao premiacao.Service_I
-	Agora     func() time.Time
+	Diario     diario.Service_I
+	Premiacao  premiacao.Service_I
+	Agora      func() time.Time
 }
 
 type mensagem_t struct{ d Deps_t }
@@ -99,28 +99,58 @@ func (m *mensagem_t) Listar(ctx context.Context, clienteID int64, dia string) ([
 	return out, nil
 }
 
+// Marcar grava a mensagem como enviada com o retrato da análise. O dia de ontem é buscado de novo a cada coleta
+// (registros_diarios é substituído inteiro) e o motorista principal de um veículo pode trocar entre o GET da lista e
+// este PUT; a mensagem já foi mandada, então o motorista é procurado, em ordem: na análise do dia (a mesma da lista),
+// nas linhas por vínculo (registros_motoristas: todo motorista que dirigiu no dia, não só o principal) e nas marcas
+// já gravadas do dia (marcar de novo não falha). Só sem nada disso responde ErrMotoristaSemDia.
 func (m *mensagem_t) Marcar(ctx context.Context, clienteID int64, dia, motorista string, usuarioID int64) (Mensagem_t, error) {
-	res, err := m.resumos(ctx, clienteID, dia)
+	chave := ChaveMotorista(motorista)
+	if dia >= utils.DiaBR(m.d.Agora()) {
+		return Mensagem_t{}, ErrDiaFuturo
+	}
+	notas, err := m.notas(ctx, clienteID, dia)
 	if err != nil {
 		return Mensagem_t{}, err
 	}
-	for _, r := range res {
-		if ChaveMotorista(r.Motorista) != ChaveMotorista(motorista) {
-			continue
-		}
-		row := mensagem_repo.EnviadaRow_t{ClienteID: clienteID, Motorista: r.Motorista, Dia: dia, Foco: r.Foco, FocoValor: r.FocoValor,
-			FocoMedia: r.FocoMedia, Melhorou: r.Melhorou, Piorou: r.Piorou, Comparados: r.Comparados, Nota: r.Nota,
-			Pioraram: strings.Join(r.Pioraram, ",")}
-		if usuarioID > 0 {
-			row.MarcadoPor = &usuarioID
-		}
-		if err := m.d.Repo.Marcar(ctx, row); err != nil {
+	for _, fonte := range []func(context.Context, int64, string, string) ([]diario.Registro_t, error){m.d.Diario.Listar, m.d.Diario.ListarMotoristas} {
+		regs, err := fonte(ctx, clienteID, utils.SomarDias(dia, -DiasComparacao), dia)
+		if err != nil {
 			return Mensagem_t{}, err
 		}
-		agora := m.d.Agora()
-		return Mensagem_t{Resumo_t: r, Texto: Texto(r.Variaveis), Enviada: &agora}, nil
+		for _, r := range MontarResumos(dia, regs, notas) {
+			if ChaveMotorista(r.Motorista) == chave {
+				return m.gravar(ctx, clienteID, dia, r, usuarioID)
+			}
+		}
+	}
+	marcadas, err := m.d.Repo.ListarDia(ctx, clienteID, dia)
+	if err != nil {
+		return Mensagem_t{}, err
+	}
+	for _, e := range marcadas {
+		if ChaveMotorista(e.Motorista) == chave {
+			t := e.MarcadoEm
+			return Mensagem_t{Resumo_t: Resumo_t{Motorista: e.Motorista, Dia: dia, Nota: e.Nota, Foco: e.Foco, FocoValor: e.FocoValor,
+				FocoMedia: e.FocoMedia, Melhorou: e.Melhorou, Piorou: e.Piorou, Comparados: e.Comparados, Pioraram: []string{}}, Enviada: &t}, nil
+		}
 	}
 	return Mensagem_t{}, ErrMotoristaSemDia
+}
+
+// gravar guarda a marca com o retrato da análise r
+func (m *mensagem_t) gravar(ctx context.Context, clienteID int64, dia string, r Resumo_t, usuarioID int64) (Mensagem_t, error) {
+	row := mensagem_repo.EnviadaRow_t{ClienteID: clienteID, Motorista: r.Motorista, Dia: dia, Foco: r.Foco, FocoValor: r.FocoValor,
+		FocoMedia: r.FocoMedia, Melhorou: r.Melhorou, Piorou: r.Piorou, Comparados: r.Comparados, Nota: r.Nota,
+		Pioraram: strings.Join(r.Pioraram, ",")}
+	if usuarioID > 0 {
+		row.MarcadoPor = &usuarioID
+	}
+	if err := m.d.Repo.Marcar(ctx, row); err != nil {
+		return Mensagem_t{}, err
+	}
+	agora := m.d.Agora()
+	return Mensagem_t{Resumo_t: r, Texto: Texto(r.Variaveis), Enviada: &agora}, nil
 }
 
 func (m *mensagem_t) Desmarcar(ctx context.Context, clienteID int64, dia, motorista string) error {

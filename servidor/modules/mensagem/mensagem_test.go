@@ -303,8 +303,103 @@ func (s *MensagemSuite) TestMarcarGuardaORetratoDaAnalise() {
 	s.Equal(int64(9), *gravado.MarcadoPor)
 	s.Equal("motor_ocioso", gravado.Pioraram, "guarda os indicadores marcados com ⚠️ no texto")
 
+	s.diario.On("ListarMotoristas", s.ctx, int64(1), "2026-10-19", "2026-10-26").Return([]diario.Registro_t{}, nil)
+	s.repo.On("ListarDia", s.ctx, int64(1), "2026-10-26").Return([]mensagem_repo.EnviadaRow_t{}, nil)
 	_, err = s.svc.Marcar(s.ctx, 1, "2026-10-26", "Beto", 9)
 	s.ErrorIs(err, mensagem.ErrMotoristaSemDia)
+}
+
+// Reproduz o robô (30/11, Xtsul): o GET listou o motorista, a coleta buscou o dia de novo e o motorista principal do
+// veículo trocou; o PUT seguinte respondia "este motorista não rodou neste dia". Agora acha o motorista nas linhas
+// por vínculo (registros_motoristas) e grava a marca.
+func (s *MensagemSuite) TestMarcarDepoisDeAColetaTrocarOMotoristaPrincipal() {
+	s.semNotas()
+	s.repo.On("ListarDia", s.ctx, int64(1), "2026-10-26").Return([]mensagem_repo.EnviadaRow_t{}, nil)
+	s.tel.On("Listar", s.ctx, int64(1)).Return(map[string]string{}, nil)
+	antes := reg("NATAN DA SILVA DUTRA", "2026-10-26", 75, 5)
+	antes.Placa = "AAA1111"
+	depois := antes
+	depois.Motorista = "OUTRO MOTORISTA" // a busca seguinte deu o veículo para o outro condutor
+	s.diario.On("Listar", s.ctx, int64(1), "2026-10-19", "2026-10-26").Return([]diario.Registro_t{antes}, nil).Once()
+	s.diario.On("Listar", s.ctx, int64(1), "2026-10-19", "2026-10-26").Return([]diario.Registro_t{depois}, nil)
+	s.diario.On("ListarMotoristas", s.ctx, int64(1), "2026-10-19", "2026-10-26").Return([]diario.Registro_t{
+		reg("NATAN DA SILVA DUTRA", "2026-10-26", 72, 6), reg("OUTRO MOTORISTA", "2026-10-26", 70, 6)}, nil)
+	var gravado mensagem_repo.EnviadaRow_t
+	s.repo.On("Marcar", s.ctx, mock.Anything).Run(func(a mock.Arguments) { gravado = a.Get(1).(mensagem_repo.EnviadaRow_t) }).Return(nil)
+
+	lista, err := s.svc.Listar(s.ctx, 1, "2026-10-26")
+	s.Require().NoError(err)
+	s.Require().Len(lista, 1)
+
+	m, err := s.svc.Marcar(s.ctx, 1, "2026-10-26", lista[0].Motorista, 9)
+
+	s.Require().NoError(err, "o que a lista mostrou tem de poder ser marcado")
+	s.NotNil(m.Enviada)
+	s.Equal("NATAN DA SILVA DUTRA", gravado.Motorista)
+}
+
+// marcar de novo (o robô ou o painel repetindo o PUT) não falha mesmo se o dia mudou e o motorista sumiu da análise
+func (s *MensagemSuite) TestMarcarDeNovoODiaJaMarcadoNaoFalha() {
+	s.semNotas()
+	s.diario.On("Listar", s.ctx, int64(1), mock.Anything, mock.Anything).Return([]diario.Registro_t{}, nil)
+	s.diario.On("ListarMotoristas", s.ctx, int64(1), mock.Anything, mock.Anything).Return([]diario.Registro_t{}, nil)
+	quando := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
+	s.repo.On("ListarDia", s.ctx, int64(1), "2026-10-26").Return([]mensagem_repo.EnviadaRow_t{{Motorista: "PAULO  ROBERTO", Dia: "2026-10-26", MarcadoEm: quando}}, nil)
+
+	m, err := s.svc.Marcar(s.ctx, 1, "2026-10-26", "paulo roberto", 9)
+
+	s.Require().NoError(err)
+	s.Equal(quando, *m.Enviada)
+	s.repo.AssertNotCalled(s.T(), "Marcar", mock.Anything, mock.Anything)
+}
+
+// o mesmo motorista escrito de jeitos diferentes em dois veículos do dia é uma mensagem só (antes eram duas, e o
+// robô barrava as duas por "mesmo telefone")
+func (s *MensagemSuite) TestMesmoMotoristaComGrafiasDiferentesEUmaMensagemSo() {
+	a := reg("SILMAR SOARES NUNES", "2026-10-26", 70, 5)
+	b := reg("Silmar  Soares Nunes ", "2026-10-26", 80, 5)
+	ant := reg("silmar soares nunes", "2026-10-25", 60, 5)
+	r := mensagem.MontarResumos("2026-10-26", []diario.Registro_t{a, b, ant}, map[string]mensagem.Nota_t{"SILMAR SOARES NUNES": {Mes: "2026-10", Atual: f(90)}})
+	s.Require().Len(r, 1)
+	s.Equal("SILMAR SOARES NUNES", r[0].Motorista)
+	s.Equal(1000.0, *r[0].Km, "os dois veículos juntos")
+	s.Equal("2026-10-25", r[0].DiaAnterior, "compara com o dia anterior escrito de outro jeito")
+	s.Equal(90.0, *r[0].Nota)
+}
+
+// a dica não pode dizer que todos se mantiveram quando o texto marca algum indicador com 🔸
+func (s *MensagemSuite) TestDicaNaoDizQueTodosMantiveramComIndicadorAMelhorar() {
+	antes := reg("ANA", "2026-10-25", 75, 10)
+	antes.Litros = f(160)                      // 3,13 km/l
+	hoje := reg("ANA", "2026-10-26", 73.5, 10) // 1,5 pt abaixo: "a melhorar", mas menos que a piora mínima da dica
+	r := mensagem.MontarResumos("2026-10-26", []diario.Registro_t{antes, hoje}, nil)
+	s.Require().Len(r, 1)
+	s.Contains(r[0].Variaveis["6"], "🔸 a melhorar")
+	s.Empty(r[0].Foco)
+	s.NotContains(r[0].Dica, "todos os indicadores se mantiveram")
+	s.Contains(r[0].Dica, "🔸")
+
+	igual := reg("ANA", "2026-10-26", 75, 10)
+	igual.Litros = f(160)
+	r = mensagem.MontarResumos("2026-10-26", []diario.Registro_t{antes, igual}, nil)
+	s.Contains(r[0].Dica, "todos os indicadores se mantiveram")
+}
+
+func (s *MensagemSuite) TestDesmarcarSemMarcaDevolveErro() {
+	s.repo.On("Desmarcar", s.ctx, int64(1), "ANA", "2026-10-26").Return(false, nil)
+	s.ErrorIs(s.svc.Desmarcar(s.ctx, 1, "2026-10-26", "ANA"), mensagem.ErrNaoMarcada)
+}
+
+func (s *MensagemSuite) TestEnviadasContaOMesmoDiaUmaVez() {
+	s.repo.On("ListarCliente", s.ctx, int64(1)).Return([]mensagem_repo.EnviadaRow_t{
+		{Motorista: "ANA  LIMA", Dia: "2026-10-26", Foco: "embalo"},
+		{Motorista: "ANA LIMA", Dia: "2026-10-26", Foco: "embalo"},
+	}, nil)
+	l, err := s.svc.Enviadas(s.ctx, 1)
+	s.Require().NoError(err)
+	s.Require().Len(l, 1)
+	s.Equal(1, l[0].DiasEnviada)
+	s.Equal(1, l[0].Indicadores[0].Vezes)
 }
 
 func (s *MensagemSuite) TestListarMostraQuemJaFoiEnviado() {

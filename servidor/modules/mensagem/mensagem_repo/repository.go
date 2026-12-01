@@ -53,20 +53,36 @@ ON CONFLICT (cliente_id, motorista, dia) DO UPDATE SET foco = EXCLUDED.foco, foc
 	melhorou = EXCLUDED.melhorou, piorou = EXCLUDED.piorou, comparados = EXCLUDED.comparados, nota = EXCLUDED.nota, pioraram = EXCLUDED.pioraram,
 	marcado_por = EXCLUDED.marcado_por, marcado_em = now()`
 
-const sqlDesmarcar = `DELETE FROM mensagens_enviadas WHERE cliente_id = $1 AND motorista = $2 AND dia = $3`
+// mesmoMotorista compara o nome sem diferenciar maiúsculas nem espaços, como a ChaveMotorista do serviço
+const mesmoMotorista = `upper(regexp_replace(trim(motorista), '\s+', ' ', 'g')) = upper(regexp_replace(trim($2), '\s+', ' ', 'g'))`
+
+// antes de gravar, apaga a marca do mesmo motorista no dia escrita de outro jeito (a chave única é o nome exato)
+const sqlApagarOutraGrafia = `DELETE FROM mensagens_enviadas WHERE cliente_id = $1 AND ` + mesmoMotorista + ` AND motorista <> $2 AND dia = $3`
+
+const sqlDesmarcar = `DELETE FROM mensagens_enviadas WHERE cliente_id = $1 AND ` + mesmoMotorista + ` AND dia = $3`
 
 const sqlListarDia = `SELECT ` + sqlColunas + ` FROM mensagens_enviadas WHERE cliente_id = $1 AND dia = $2`
 
 // o motorista é comparado sem diferenciar maiúsculas nem espaços (o painel e a API escrevem de jeitos diferentes)
 const sqlListarMotorista = `SELECT ` + sqlColunas + ` FROM mensagens_enviadas
-WHERE cliente_id = $1 AND upper(regexp_replace(trim(motorista), '\s+', ' ', 'g')) = upper(regexp_replace(trim($2), '\s+', ' ', 'g'))
+WHERE cliente_id = $1 AND ` + mesmoMotorista + `
 ORDER BY dia`
 
 const sqlListarCliente = `SELECT ` + sqlColunas + ` FROM mensagens_enviadas WHERE cliente_id = $1 ORDER BY motorista, dia`
 
 func (r *Repository_t) Marcar(ctx context.Context, row EnviadaRow_t) error {
-	_, err := r.Db.NamedExecContext(ctx, sqlMarcar, row)
-	return err
+	tx, err := r.Db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // sem efeito depois do Commit
+	if _, err := tx.ExecContext(ctx, sqlApagarOutraGrafia, row.ClienteID, row.Motorista, row.Dia); err != nil {
+		return err
+	}
+	if _, err := tx.NamedExecContext(ctx, sqlMarcar, row); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *Repository_t) Desmarcar(ctx context.Context, clienteID int64, motorista, dia string) (bool, error) {

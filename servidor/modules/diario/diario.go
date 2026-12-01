@@ -105,7 +105,7 @@ func (d *diario_t) MontarDia(clienteID int64, dia string, estat []gobraxapi.Esta
 		if rodou {
 			r.Litros, r.Frenagens, r.FrenagensAlta, r.VelocidadeMedia = arred(e.TotalConsumption.Valor), arred(e.TotalBreaking.Valor), arred(e.TotalBreakingOnHighSpeed.Valor), arred(e.AverageSpeed.Valor)
 			if pk != nil {
-				r.Motorista = motoristaPrincipal(pk)
+				r.Motorista = motoristaPrincipal(pk, dia)
 				r.Nota = notaGeral(pk)
 				if m, ok := pk.Indicators["movement"]; ok && m.Duration.Valor != nil {
 					h := utils.Arred2(*m.Duration.Valor / 60) // a API manda minutos

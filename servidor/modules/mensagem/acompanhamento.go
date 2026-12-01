@@ -28,9 +28,17 @@ func indicadorPorChave(chave string) (indicador_t, bool) {
 }
 
 func (m *mensagem_t) Acompanhamento(ctx context.Context, clienteID int64, motorista string) (Acompanhamento_t, error) {
-	rows, err := m.d.Repo.ListarMotorista(ctx, clienteID, motorista)
+	todas, err := m.d.Repo.ListarMotorista(ctx, clienteID, motorista)
 	if err != nil {
 		return Acompanhamento_t{}, err
+	}
+	// um envio por dia: o mesmo motorista marcado duas vezes no dia com o nome escrito de jeitos diferentes conta uma vez
+	rows, diaVisto := todas[:0:0], map[string]bool{}
+	for _, e := range todas {
+		if !diaVisto[e.Dia] {
+			diaVisto[e.Dia] = true
+			rows = append(rows, e)
+		}
 	}
 	out := Acompanhamento_t{Motorista: motorista, DiasEnviada: len(rows), Envios: []Envio_t{}, Focos: []FocoTotal_t{}}
 	if len(rows) == 0 {

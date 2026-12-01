@@ -152,6 +152,29 @@ func (s *DiarioSuite) TestGuardaABaseDeCadaIndicadorComoAPlataforma() {
 	s.Equal(10.0, *regs[0].HorasMotor, "ignição = 540 ÷ 90% = 600 min")
 	s.Equal(4.0, *regs[0].HorasPedal, "pé no acelerador = 120 ÷ 50% = 240 min")
 }
+
+// o motorista principal é quem dirigiu mais tempo dentro do dia: o vínculo que começou dias antes não conta inteiro
+// (sem o recorte o principal trocava conforme a hora da busca e a mensagem listada não podia mais ser marcada)
+func (s *DiarioSuite) TestMotoristaPrincipalContaSoOTempoDentroDoDia() {
+	// 23/10 em Brasília = 03:00 de 23/10 até 02:59:59 de 24/10 (UTC)
+	e := estat(s, `[{"vehicleIdentification":"AAA1111","totalMileage":300}]`)
+	p := perf(s, `[{"vehicleIdentification":"AAA1111","drivers":[
+		{"driverName":"Ana","startDate":"2026-10-20T03:00:00+0000","endDate":"2026-10-23T05:00:00+0000"},
+		{"driverName":" Beto ","startDate":"2026-10-23T05:00:00+0000","endDate":"2026-10-23T20:00:00+0000"}],
+		"indicators":{"movement":{"duration":300}}}]`)
+
+	regs := s.svc.MontarDia(1, "2026-10-23", e, p)
+
+	s.Require().Len(regs, 1)
+	s.Equal("Beto", regs[0].Motorista, "Ana teve 2 h no dia; Beto, 15 h")
+	plano := s.svc.PlanoMotoristas("2026-10-23", regs, p)
+	nomes := []string{}
+	for _, x := range plano.Pendentes {
+		nomes = append(nomes, x.Motorista)
+	}
+	s.Contains(nomes, regs[0].Motorista, "o principal também tem a linha por vínculo, com o mesmo nome")
+}
+
 func TestDiarioSuite(t *testing.T) { suite.Run(t, new(DiarioSuite)) }
 
 // ---------- motoristas: o dado de cada um só no tempo do vínculo dele com o veículo ----------

@@ -2,21 +2,46 @@ package diario
 
 import (
 	"encoding/json"
+	"strings"
+	"time"
 
 	"analisefrota/adapters/gobraxapi"
 	"analisefrota/common/utils"
 )
 
-// motoristaPrincipal: com mais de um motorista no dia, fica quem dirigiu por mais tempo
+// motoristaPrincipal: com mais de um motorista no dia, fica quem dirigiu por mais tempo DENTRO do dia
 // (somar a linha para todos contaria os km e as horas em dobro). Empate: o primeiro da lista.
-func motoristaPrincipal(p *gobraxapi.PerformanceRec_t) string {
+// O tempo de cada um é o dos trechos recortados na janela do dia, como em vinculos (registros_motoristas): sem o
+// recorte, um vínculo que começou dias antes (ou sem fim informado) ganhava ou perdia conforme a hora da busca, e o
+// motorista principal do mesmo dia trocava entre uma busca e outra.
+func motoristaPrincipal(p *gobraxapi.PerformanceRec_t, dia string) string {
 	if p == nil {
 		return ""
 	}
+	if ji, jf, err := utils.JanelaDiaBR(dia); err == nil {
+		melhor, maior := "", time.Duration(0)
+		for _, v := range vinculos(p, ji, jf) {
+			var t time.Duration
+			for _, j := range v.Janelas {
+				t += j.Fim.Sub(j.Ini)
+			}
+			if melhor == "" || t > maior {
+				melhor, maior = v.Motorista, t
+			}
+		}
+		if melhor != "" {
+			return melhor
+		}
+	}
+	return motoristaPrincipalSemJanela(p)
+}
+
+// motoristaPrincipalSemJanela: nenhum trecho caiu no dia (datas fora da janela); fica quem tem mais tempo de vínculo
+func motoristaPrincipalSemJanela(p *gobraxapi.PerformanceRec_t) string {
 	ordem := []string{}
 	tempo := map[string]float64{}
 	for _, d := range p.Drivers {
-		nome := d.DriverName
+		nome := strings.TrimSpace(d.DriverName)
 		if nome == "" {
 			continue
 		}

@@ -115,22 +115,28 @@ func ChaveMotorista(nome string) string {
 // vez só, com os valores juntos.
 // notas vem pela ChaveMotorista; motorista sem nota recebe "ainda não calculada".
 func MontarResumos(dia string, regs []diario.Registro_t, notas map[string]Nota_t) []Resumo_t {
+	// agrupa pela ChaveMotorista (a mesma do Marcar, dos telefones e dos desligados): o mesmo nome escrito com
+	// maiúsculas ou espaços diferentes em dois veículos ou dois dias é um motorista só, com uma mensagem só
 	hoje := map[string][]diario.Registro_t{}
 	antes := map[string][]diario.Registro_t{}
+	nomeDe := map[string]string{} // chave → o nome como veio no primeiro registro do dia
 	for _, r := range regs {
-		nome := strings.TrimSpace(r.Motorista)
-		if nome == "" || !r.Rodou {
+		k := ChaveMotorista(r.Motorista)
+		if k == "" || !r.Rodou {
 			continue
 		}
 		switch {
 		case r.Dia == dia:
-			hoje[nome] = append(hoje[nome], r)
+			if _, ja := nomeDe[k]; !ja {
+				nomeDe[k] = strings.Join(strings.Fields(r.Motorista), " ")
+			}
+			hoje[k] = append(hoje[k], r)
 		case r.Dia < dia:
-			antes[nome] = append(antes[nome], r)
+			antes[k] = append(antes[k], r)
 		}
 	}
 	// a comparação é com o dia anterior: o mais recente antes do dia em que o motorista rodou
-	for nome, rs := range antes {
+	for k, rs := range antes {
 		ultimo := ""
 		for _, r := range rs {
 			if r.Dia > ultimo {
@@ -143,17 +149,17 @@ func MontarResumos(dia string, regs []diario.Registro_t, notas map[string]Nota_t
 				so = append(so, r)
 			}
 		}
-		antes[nome] = so
+		antes[k] = so
 	}
-	nomes := make([]string, 0, len(hoje))
-	for n := range hoje {
-		nomes = append(nomes, n)
+	chaves := make([]string, 0, len(hoje))
+	for k := range hoje {
+		chaves = append(chaves, k)
 	}
-	sort.Strings(nomes)
+	sort.Strings(chaves)
 
-	out := make([]Resumo_t, 0, len(nomes))
-	for _, nome := range nomes {
-		out = append(out, montar(nome, dia, hoje[nome], antes[nome], notas[ChaveMotorista(nome)]))
+	out := make([]Resumo_t, 0, len(chaves))
+	for _, k := range chaves {
+		out = append(out, montar(nomeDe[k], dia, hoje[k], antes[k], notas[k]))
 	}
 	return out
 }
@@ -223,7 +229,7 @@ func montar(nome, dia string, hoje, antes []diario.Registro_t, nota Nota_t) Resu
 		}
 	}
 	r.Evolucao = evolucao(r.Melhorou, r.Piorou, r.Comparados, anterior)
-	r.Dica = dicaDoDia(comps[1:], anterior)
+	r.Dica = dicaDoDia(comps, anterior)
 	if p := piorIndicador(comps[1:]); p != nil && len(antes) > 0 {
 		r.Foco, r.FocoRotulo, r.FocoValor, r.FocoMedia = p.ind.chave, p.ind.rotulo, p.hoje, p.media
 	}
@@ -307,13 +313,19 @@ func piorIndicador(comps []comparacao_t) *comparacao_t {
 	return pior
 }
 
-// dicaDoDia: o que melhorar, a partir do indicador que mais piorou
+// dicaDoDia: o que melhorar, a partir do percentual que mais piorou. comps traz a média de consumo e os percentuais;
+// só os percentuais viram a dica, mas qualquer um marcado "a melhorar" impede dizer que todos se mantiveram.
 func dicaDoDia(comps []comparacao_t, anterior string) string {
 	if anterior == "" {
 		return "mantenha a rotação no início da faixa verde e desligue o motor nas esperas. No próximo dia você recebe a comparação com este."
 	}
-	pior := piorIndicador(comps)
+	pior := piorIndicador(comps[1:])
 	if pior == nil {
+		for _, c := range comps {
+			if c.sentido() < 0 { // ficou abaixo, mas menos que a piora mínima da dica (ou é a média de consumo)
+				return "nenhum indicador ficou muito longe do dia " + dataBR(anterior) + ". Fique de olho nos pontos marcados com 🔸 para seguir evoluindo."
+			}
+		}
 		return "todos os indicadores se mantiveram ou melhoraram em relação ao dia " + dataBR(anterior) + ". Continue assim!"
 	}
 	return fmt.Sprintf("%s ficou em %s%% (no dia %s: %s%%). Dica: %s", pior.ind.rotulo, num(*pior.hoje, 1), dataBR(anterior), num(*pior.media, 1), pior.ind.dica)

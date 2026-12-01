@@ -26,8 +26,14 @@ func (m *mensagem_t) Enviadas(ctx context.Context, clienteID int64) ([]Enviadas_
 	}
 	por, vezes := map[string]*Enviadas_t{}, map[string]map[string]*IndicadorVez_t{}
 	ultimo := map[string]string{}
+	diaVisto := map[string]bool{}
 	for _, e := range rows {
 		k := ChaveMotorista(e.Motorista)
+		// o mesmo motorista marcado duas vezes no dia com o nome escrito de jeitos diferentes conta uma vez só
+		if diaVisto[k+"|"+e.Dia] {
+			continue
+		}
+		diaVisto[k+"|"+e.Dia] = true
 		out := por[k]
 		if out == nil {
 			out = &Enviadas_t{Motorista: e.Motorista, Indicadores: []IndicadorVez_t{}, Envios: []EnviadaNota_t{}}

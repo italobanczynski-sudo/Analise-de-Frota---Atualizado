@@ -103,7 +103,20 @@ function varredura(rotas, longo) {
     // a tela animada dentro do iframe não monta no tempo virtual do Chrome sem janela (iframe criado depois do
     // carregamento); ela é conferida sozinha em retrospectiva() e, no navegador de verdade, avisa o painel (data-telas)
     var t = (document.getElementById('view') || {}).innerText || '';
-    rel.push({ r: 'retrospectiva · mês anterior', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Com os dados do cliente/.test(t) || !document.getElementById('retro-frame') });
+    rel.push({ r: 'retrospectiva · mês anterior', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Com os dados do cliente/.test(t) || !document.getElementById('retro-frame') || !/[a-zç]+ de 20\d\d/.test(t) });
+    var b = document.querySelector('[data-act=retro-tipo][data-v=trimestral]'); if (b) b.click(); else erros.push('HARNESS sem botão Trimestral');
+  }, function () {}, function () {}, function () {
+    // trimestral: o último trimestre fechado (3º de 2026), pedido ao servidor com periodo=2026-T3
+    var t = (document.getElementById('view') || {}).innerText || '', f = document.getElementById('retro-frame'), sd = f ? f.getAttribute('srcdoc') || '' : '';
+    rel.push({ r: 'retrospectiva · trimestral', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [],
+      falhou: !/3º trimestre de 2026/.test(t) || !/"mes_ref":"2026-T3"/.test(sd) || !/"periodo":"trimestre"/.test(sd) || !/Link para o cliente/.test(t) });
+    var n = document.getElementById('retro-nomes'); if (n) n.checked = false;
+    var b = document.querySelector('[data-act=retro-link]'); if (b) b.click(); else erros.push('HARNESS sem botão Gerar link');
+  }, function () {}, function () {}, function () {
+    // gerar link: o servidor devolve o caminho com o token; o painel mostra o link completo e a lista dos links
+    var t = (document.getElementById('view') || {}).innerText || '', u = document.getElementById('retro-url');
+    rel.push({ r: 'retrospectiva · gerar link do cliente', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [],
+      falhou: !u || !/\/retrospectiva\/[A-Za-z0-9_-]{43}$/.test(u.value) || !/sem nomes/.test(t) || !/1 acesso|0 acessos/.test(t) });
   }, function () { location.hash = '#/gestores'; }, function () {}, function () {}, function () {
     // tela Gestores: lista com o que cada um recebe; editar carrega as partes marcadas; salvar manda as partes
     var t = (document.getElementById('view') || {}).innerText || '';
@@ -263,8 +276,11 @@ const CSP_PAINEL = "default-src 'self'; script-src 'self' 'unsafe-inline' https:
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; " +
   "font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; " +
   "connect-src 'self' https://combustivelapi.com.br https://gateway-v3.gobrax.com.br:8889; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-function retroTeste(mes) {
-  return { fict: false, cliente: 'Cliente Teste', mes_ref: mes, mes: 'Novembro', ano: 2026, veiculos: 7, condutores: 9, km: 182345,
+function retroTeste(ref) {
+  ref = ref || '2026-11';
+  const tri = /-T\d$/.test(ref);
+  return { fict: false, cliente: 'Cliente Teste', mes_ref: ref, mes: tri ? ref.slice(-1) + 'º trimestre' : 'Novembro', ano: 2026, veiculos: 7, condutores: 9, km: 182345,
+    tipo: tri ? 'trimestral' : 'mensal', periodo: tri ? 'trimestre' : 'mês', rotulo: tri ? ref.slice(-1) + 'º trimestre de 2026' : 'novembro de 2026', prep: tri ? 'do' : 'de', curto: tri ? ref.slice(-1) + 'º tri' : 'novembro',
     nota: { atual: 71.4, anterior: 68.2, serie: [{ m: 'Set', v: 66 }, { m: 'Out', v: 68.2 }, { m: 'Nov', v: 71.4 }] },
     faixaVerde: { valor: 58.3, anterior: null }, consumo: { kmlAtual: 2.71, kmlAnterior: 2.6 }, mlp: { valor: 12.4, anterior: 14.1 },
     embalo: { valor: 31.5, anterior: 29 }, distribuicao: { cortes: [70, 40], rotulos: ['Bom', 'Atenção', 'Crítico'], v: [5, 3, 1] },
@@ -291,12 +307,31 @@ function servidor(html) {
     ['motor_ocioso', 'indicadores'], ['excesso_rotacao', 'indicadores'], ['tempo_excesso_velocidade', 'indicadores'], ['piloto_automatico', 'indicadores'], ['pressao_acelerador', 'indicadores'],
     ['resumo', 'analise'], ['atencao', 'analise']].map(([chave, grupo]) => ({ chave, grupo, rotulo: 'Parte ' + chave }));
   let secoesGestor = ['nota', 'atencao'], freqGestor = ['diario', 'mensal'];
+  const retroLinks = [];
   const ok = (res, d) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, dados: d })); };
   return http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     if (u.pathname === '/painel') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': CSP_PAINEL }); return res.end(html); }
     // retrospectiva do mês: o formato de mensagem.Retrospectiva_t (com os nulos que o servidor manda)
-    if (/^\/api\/v1\/clientes\/\d+\/retrospectiva$/.test(u.pathname)) return ok(res, retroTeste(u.searchParams.get('mes')));
+    if (/^\/api\/v1\/clientes\/\d+\/retrospectiva$/.test(u.pathname)) return ok(res, retroTeste(u.searchParams.get('periodo') || u.searchParams.get('mes')));
+    // links da retrospectiva para o cliente (retrolink no servidor Go): o token só vem na criação
+    if (/^\/api\/v1\/clientes\/\d+\/retrospectiva\/links$/.test(u.pathname)) {
+      if (req.method === 'POST') {
+        let corpo = ''; req.on('data', (c) => { corpo += c; });
+        return req.on('end', () => {
+          const b = JSON.parse(corpo || '{}');
+          if (!b.periodo) { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ ok: false, erro: 'envie o periodo' })); }
+          const token = 'T'.repeat(42) + String(retroLinks.length);
+          const l = { id: retroLinks.length + 1, cliente_id: 1, periodo: b.periodo, com_nomes: b.com_nomes !== false, meta_motor: b.meta_motor ?? null, diesel: b.diesel ?? null,
+            criado_em: '2026-12-02T12:00:00Z', expira_em: '2027-01-01T12:00:00Z', revogado_em: null, acessos: 0, ultimo_acesso: null, ativo: true };
+          retroLinks.unshift(l);
+          ok(res, Object.assign({}, l, { token, caminho: '/retrospectiva/' + token }));
+        });
+      }
+      return ok(res, retroLinks);
+    }
+    const rl = u.pathname.match(/^\/api\/v1\/clientes\/\d+\/retrospectiva\/links\/(\d+)$/);
+    if (rl && req.method === 'DELETE') { const l = retroLinks.find((x) => x.id === +rl[1]); if (l) { l.revogado_em = '2026-12-02T13:00:00Z'; l.ativo = false; } return ok(res, { revogado: true }); }
     if (u.pathname === '/api/v1/auth/eu') return ok(res, { id: 1, nome: 'Pessoa Teste', papel: 'admin' });
     if (u.pathname === '/api/v1/painel/dados') return ok(res, dados);
     if (u.pathname === '/api/v1/base/premissas') return ok(res, [...premissas.entries()].map(([id, d]) => ({ id, dados: d })));
@@ -567,15 +602,17 @@ async function retrospectiva(tmp) {
   const minimo = { fict: false, cliente: 'Cliente Mínimo', mes: 'Outubro', ano: 2026, veiculos: 1, condutores: 1, km: 900, nota: null, faixaVerde: null,
     consumo: { kmlAtual: 2.2, kmlAnterior: null }, mlp: { valor: 9, anterior: null }, embalo: null, distribuicao: null, top: [], destaques: [], evolucao: null, atencao: null };
   let falhas = 0;
-  for (const [nome, d, minTelas] of [['completa', Object.assign(retroTeste('2026-11'), { mlp: { valor: 12.4, anterior: 14.1, meta: 10 }, consumo: { kmlAtual: 2.71, kmlAnterior: 2.6, diesel: 6.2 } }), 12], ['mínima', minimo, 4]]) {
+  const completa = (ref) => Object.assign(retroTeste(ref), { mlp: { valor: 12.4, anterior: 14.1, meta: 10 }, consumo: { kmlAtual: 2.71, kmlAnterior: 2.6, diesel: 6.2 } });
+  for (const [nome, d, minTelas] of [['completa', completa('2026-11'), 12], ['mínima', minimo, 4], ['trimestral', completa('2026-T3'), 12]]) {
     const espia = '<script>window.__erros=[];addEventListener("error",function(e){__erros.push(e.message)});setTimeout(function(){var p=document.createElement("pre");p.id="relretro";' +
-      'p.textContent=JSON.stringify({telas:document.querySelectorAll("section.sl").length,erros:__erros,ruim:(document.getElementById("scroll").innerText.match(/NaN|undefined|Infinity|null/g)||[]).length});document.body.appendChild(p)},3000)<\/script>';
+      'var tx=document.getElementById("scroll").innerText;p.textContent=JSON.stringify({telas:document.querySelectorAll("section.sl").length,erros:__erros,ruim:(tx.match(/NaN|undefined|Infinity|null/g)||[]).length,mes:/mês/i.test(tx)});document.body.appendChild(p)},3000)<\/script>';
     const html = '<!doctype html><meta charset="utf-8">' + espia + tpl.replace(/\/\*RETRO_DATA_START\*\/[\s\S]*?\/\*RETRO_DATA_END\*\//, () => '/*RETRO_DATA_START*/' + JSON.stringify(d) + '/*RETRO_DATA_END*/');
-    const arq = path.join(tmp, 'retro-' + minTelas + '.html');
+    const arq = path.join(tmp, 'retro-' + nome.normalize('NFD').replace(/[^a-z]/g, '') + '.html');
     fs.writeFileSync(arq, html);
     const dom = await chromeDom('file:///' + arq.replace(/\\/g, '/'));
     const m = dom.match(/<pre id="relretro">([\s\S]*?)<\/pre>/), r = m ? JSON.parse(decod(m[1])) : null;
-    const ruim = !r || r.erros.length || r.ruim || r.telas < minTelas;
+    // no trimestral nenhum texto pode falar em "mês"
+    const ruim = !r || r.erros.length || r.ruim || r.telas < minTelas || (d.tipo === 'trimestral' && r.mes);
     console.log(`${ruim ? 'XX' : 'ok'}  retrospectiva ${nome}: ${r ? r.telas + ' telas' + (r.erros.length ? ', erros ' + r.erros.join('; ') : '') + (r.ruim ? ', ' + r.ruim + ' NaN/undefined/null' : '') : 'não montou'}`);
     falhas += ruim ? 1 : 0;
   }

@@ -14,6 +14,7 @@ import (
 	"analisefrota/modules/diario"
 	"analisefrota/modules/mensagem"
 	"analisefrota/modules/premiacao"
+	"analisefrota/modules/retrolink"
 	"analisefrota/modules/sessao"
 	"analisefrota/modules/trajeto"
 	"analisefrota/modules/usuario"
@@ -41,12 +42,12 @@ var (
 		usuario.ErrNome, usuario.ErrEmail, usuario.ErrPapel, usuario.ErrSenhaFraca, usuario.ErrSenhaLonga, usuario.ErrConviteInvalido,
 		usuario.ErrCodigoInvalido, base.ErrColecao, base.ErrID, base.ErrDados, base.ErrGrande,
 		mensagem.ErrDiaFuturo, mensagem.ErrMotoristaSemDia, mensagem.ErrTelefone, mensagem.ErrSemMotorista,
-		mensagem.ErrGestorNome, mensagem.ErrGestorTelefone, mensagem.ErrGestorSecao, mensagem.ErrGestorFrequencia, mensagem.ErrMesRetro,
+		mensagem.ErrGestorNome, mensagem.ErrGestorTelefone, mensagem.ErrGestorSecao, mensagem.ErrGestorFrequencia, mensagem.ErrMesRetro, retrolink.ErrPeriodo, retrolink.ErrDias,
 		trajeto.ErrPlaca, trajeto.ErrDia, trajeto.ErrDiaFuturo, trajeto.ErrDiaAntigo, trajeto.ErrHoras, trajeto.ErrPlacas,
 	}
 	errosNaoAutenticado = []error{usuario.ErrLogin, sessao.ErrSessaoInvalida, ErrMuitasTentativas}
 	errosProibido       = []error{usuario.ErrInativo, usuario.ErrDominio, ErrSemPermissao}
-	errosNaoEncontrado  = []error{cliente.ErrNaoEncontrado, usuario.ErrNaoEncontrado, mensagem.ErrNaoMarcada, mensagem.ErrGestorNaoEncontr, gobraxapi.ErrVeiculoNaoEncontrado}
+	errosNaoEncontrado  = []error{cliente.ErrNaoEncontrado, usuario.ErrNaoEncontrado, mensagem.ErrNaoMarcada, mensagem.ErrGestorNaoEncontr, retrolink.ErrNaoEncontr, retrolink.ErrLinkInvalido, gobraxapi.ErrVeiculoNaoEncontrado}
 	// serviço externo fora do ar ou mal configurado: a mensagem diz o que acertar
 	errosIndisponivel = []error{gobraxapi.ErrTokenInvalido, gobraxapi.ErrSemAcesso, gobraxapi.ErrLimite}
 	errosConflito     = []error{mensagem.ErrTelefoneRepetido, mensagem.ErrMotoristaDesligado, cliente.ErrNomeRepetido, coleta.ErrEmAndamento, usuario.ErrEmailRepetido, usuario.ErrUltimoAdmin, usuario.ErrExcluirASiMesmo}

@@ -3,6 +3,7 @@ servidor/.env
 
 # Cópia do painel embutida no servidor na construção da imagem (a fonte é painel-v2/dist)
 servidor/api/web/painel/novo.html
+servidor/api/web/painel/retrospectiva.html
 
 # URLs de banco usadas na migração (servidor/implantacao/trazer-dados-render.sh)
 servidor/.banco-render

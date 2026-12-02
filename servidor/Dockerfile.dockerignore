@@ -2,7 +2,9 @@
 *
 !servidor/
 !painel-v2/dist/analise-de-frota.html
+!painel-v2/src/retrospectiva.html
 servidor/.env
 servidor/testes/
 servidor/**/*.md
 servidor/api/web/painel/novo.html
+servidor/api/web/painel/retrospectiva.html

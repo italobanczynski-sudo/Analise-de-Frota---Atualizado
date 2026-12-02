@@ -292,9 +292,13 @@ const ACT={
   'gest-sel':el=>{document.querySelectorAll('input[name="gest-sec"]').forEach(i=>{i.checked=el.dataset.v==='1'})},
   'gest-del':el=>apagaGestor(el),
   /* Retrospectiva do mês */
-  'retro-mes':el=>{const ult=mesAddRetro(TODAY.slice(0,7),-1),m=mesAddRetro(S.u.retroMes||ult,+el.dataset.v);S.u.retroMes=m>ult?ult:m;go()},
+  'retro-tipo':el=>{S.u.retroTipo=el.dataset.v;RLINK_NOVO=null;go()},
+  'retro-mes':el=>{const {tipo,ref,ult}=retroRef(),m=addRetro(ref,+el.dataset.v);S.u.retroRefs[tipo]=m>ult?ult:m;RLINK_NOVO=null;go()},
+  'retro-link':el=>retroGerarLink(el),
+  'retro-copiar':()=>retroCopiarLink(),
+  'retro-revogar':el=>retroRevogarLink(el),
   'retro-full':()=>{const f=$('#retro-frame');if(f&&f.requestFullscreen)f.requestFullscreen().catch(()=>toast('O navegador não deixou abrir em tela cheia.'))},
-  'retro-baixar':()=>{if(!RETRO_ATUAL)return;download(retroArquivo(RETRO_ATUAL),RETRO_ATUAL.html,'text/html;charset=utf-8');toast('Retrospectiva baixada: é só mandar o arquivo ao gestor.')},
+  'retro-baixar':()=>{if(!RETRO_ATUAL)return;download(retroArquivo(RETRO_ATUAL),RETRO_ATUAL.html,'text/html;charset=utf-8');toast('Retrospectiva baixada: o arquivo abre em qualquer navegador.')},
   'tel-desl':async el=>{const cid=S.client,x=CONDS[cid];const c=x&&x.lista&&x.lista[+el.dataset.i];if(!c)return;const desl=el.dataset.v==='1';
     if(desl&&!confirm('Desligar '+c.motorista+'?\n\nEle sai da fila de mensagens e o robô do WhatsApp deixa de mandar para ele. Dá para reativar depois.'))return;
     el.disabled=true;const def=CLIENT_DEFS.find(d=>d.id===cid);

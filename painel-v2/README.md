@@ -22,18 +22,20 @@ No servidor, ele lê:
 | `/api/v1/clientes/:id/mensagens?dia=` | Mensagens do dia com o texto que o robô envia; `PUT`/`DELETE .../mensagens/enviada` marca e desmarca |
 | `PUT /api/v1/clientes/:id/mensagens/telefone` | Cadastra ou apaga o telefone do condutor (só CS e administrador) |
 | `PUT /api/v1/clientes/:id/condutores/desligado` | Desliga (ou reativa) o condutor: sai das telas de motoristas, da fila de mensagens e do robô (só CS e administrador) |
-| `/api/v1/clientes/:id/retrospectiva?mes=` | Números do mês fechado para a tela Retrospectiva |
+| `/api/v1/clientes/:id/retrospectiva?periodo=` | Números do período fechado (mês, trimestre, semestre ou ano) para a tela Retrospectiva |
+| `/api/v1/clientes/:id/retrospectiva/links` | Gerar, listar e revogar o link da retrospectiva para o cliente |
 | `/mapa/:z/:x/:y` | Mapa-base do OpenStreetMap, servido pelo próprio servidor |
 
 É o único painel: o clássico (`index.html`) saiu em 26/11/2026 e `/painel/classico` redireciona para `/painel`. A fila de Mensagens do dia (marcar e desmarcar enviada) e o cadastro de telefones dos condutores ficam em Motoristas › Mensagens e Motoristas › Telefones. Em Telefones, **Importar planilha** recebe as colunas Nome e Telefone coladas do Excel (ou um .csv), confere cada nome com os condutores do cliente e salva de uma vez. **Desligar** (em cada condutor) tira o motorista das telas de motoristas, da fila de mensagens e do robô do WhatsApp; a seção recolhida **Desligados**, no fim da lista, mostra quem foi desligado e permite reativar.
 
-## Retrospectiva do mês
+## Retrospectiva
 
-A tela **Retrospectiva** (menu Análise) mostra o mês fechado da frota em telas animadas, no estilo "Wrapped": km, nota média, Faixa Verde, diesel economizado, motor ligado parado, faixas da Nota Gobrax, pódio, destaques, maior evolução, evolução da nota e o ponto de atenção. A tela animada é `src/retrospectiva.html`, que o build embute como texto (`RETRO_TPL`). O painel troca o bloco entre `/*RETRO_DATA_START*/` e `/*RETRO_DATA_END*/` pelos números do servidor e mostra num iframe (`srcdoc`, `sandbox="allow-scripts"`).
+A tela **Retrospectiva** (menu Análise) mostra um período fechado da frota em telas animadas: **Mensal**, **Trimestral**, **Semestral** ou **Anual** (as setas andam um período; cada tipo guarda o seu). É sempre comparado com o período anterior do mesmo tamanho, e os textos da tela animada falam em "trimestre", "semestre" ou "ano". As telas, no estilo "Wrapped", mostram km, nota média, Faixa Verde, diesel economizado, motor ligado parado, faixas da Nota Gobrax, pódio, destaques, maior evolução, evolução da nota e o ponto de atenção. A tela animada é `src/retrospectiva.html`, que o build embute como texto (`RETRO_TPL`). O painel troca o bloco entre `/*RETRO_DATA_START*/` e `/*RETRO_DATA_END*/` pelos números do servidor e mostra num iframe (`srcdoc`, `sandbox="allow-scripts"`).
 
-- A plataforma não tem meta por grupo de bonificação nem rota. Por isso as telas comparam com o mês anterior, a de rotas fica de fora, e a tela sem dado não aparece.
+- A plataforma não tem meta por grupo de bonificação nem rota. Por isso as telas comparam com o período anterior, a de rotas fica de fora, e a tela sem dado não aparece.
 - A meta de motor ligado parado e o diesel vêm das Regras.
-- **Baixar para o cliente** gera o HTML pronto, que abre em qualquer navegador e pode ser mandado ao gestor da própria empresa. Ele contém só números e nomes abreviados ("Marcos T."), sem condutores desligados.
+- **Link para o cliente** (colaborador e admin): escolha a validade (7, 30 ou 90 dias) e se mostra os nomes dos condutores, e clique em **Gerar link**. O cliente abre `/retrospectiva/<token>` no celular, sem login, e vê só aquela retrospectiva. O link aparece só na hora (Copiar ou WhatsApp); depois, a lista mostra validade e acessos e permite **Revogar**. Sem nomes, os condutores viram "Condutor 1", "Condutor 2"..., para mandar para fora da empresa.
+- **Baixar arquivo** gera o HTML pronto, que abre em qualquer navegador e pode ser mandado ao gestor da própria empresa. Ele contém só números e nomes abreviados ("Marcos T."), sem condutores desligados.
 - Dentro do painel, a tela avisa por `postMessage` quantas telas montou (`data-telas` no iframe).
 
 ## Topo
@@ -61,7 +63,7 @@ O `dist/` vai para o Git: o Dockerfile copia esse arquivo para dentro do servido
 - `src/views_b.js` Frota e Motoristas
 - `src/views_d.js` gráficos dos Motoristas, Mensagens, Plano de ação
 - `src/views_c.js` Regras e integração
-- `src/views_e.js` Retrospectiva do mês (a tela animada é `src/retrospectiva.html`)
+- `src/views_e.js` Retrospectiva mensal, trimestral, semestral ou anual e o link para o cliente (a tela animada é `src/retrospectiva.html`)
 - `src/app.js`     rotas, ações, conta, sino de notificações
 - `src/style.css`  Design System Gobrax
 - `vendor/`        Leaflet 1.9.4 embutido

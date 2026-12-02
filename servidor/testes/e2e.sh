@@ -136,6 +136,40 @@ confere "retrospectiva do mês atual" 400 "$(req admin GET "/api/v1/clientes/$ID
 confere "retrospectiva com mês inválido" 400 "$(req admin GET "/api/v1/clientes/$ID_CLI/retrospectiva?mes=2026-13")"
 confere "leitor vê a retrospectiva" 200 "$(req leitor GET "/api/v1/clientes/$ID_CLI/retrospectiva?mes=2026-09")"
 confere "retrospectiva de cliente inexistente" 404 "$(req admin GET "/api/v1/clientes/999999/retrospectiva?mes=2026-09")"
+confere "retrospectiva do trimestre" 200 "$(req admin GET "/api/v1/clientes/$ID_CLI/retrospectiva?periodo=2026-T3")"
+contem "trimestre com o título e a palavra" '"mes":"3º trimestre"'
+contem "trimestre comparado com o anterior" '"periodo":"trimestre"'
+confere "retrospectiva do ano" 200 "$(req admin GET "/api/v1/clientes/$ID_CLI/retrospectiva?periodo=2025")"
+contem "ano com o rótulo" '"rotulo":"2025"'
+confere "retrospectiva do semestre ainda aberto" 400 "$(req admin GET "/api/v1/clientes/$ID_CLI/retrospectiva?periodo=$(date +%Y)-S2")"
+confere "retrospectiva com período inválido" 400 "$(req admin GET "/api/v1/clientes/$ID_CLI/retrospectiva?periodo=2026-T5")"
+
+echo "== link da retrospectiva para o cliente"
+confere "gerar link sem nomes" 200 "$(req admin POST "/api/v1/clientes/$ID_CLI/retrospectiva/links" '{"periodo":"2026-T3","dias":7,"com_nomes":false,"meta_motor":10,"diesel":6.2}')"
+RETRO_CAMINHO=$(campo caminho)
+RETRO_LINK=$(campo id)
+contem "link com o token só na criação" '"token":"'
+confere "caminho do link" 1 "$(echo "$RETRO_CAMINHO" | grep -c '^/retrospectiva/[A-Za-z0-9_-]\{43\}$')"
+confere "página pública abre sem login" 200 "$(curl -s -o "$TMP/resp" -w '%{http_code}' "$BASE$RETRO_CAMINHO")"
+contem "página pública com o período" '3º trimestre'
+contem "página pública com dados reais" '"fict":false'
+contem "página pública com o tipo do período" '"tipo":"trimestral"'
+contem "página pública não indexada" 'name="robots" content="noindex'
+nao_contem "página pública sem o token da API" 'token_gobrax'
+csp=$(curl -s -D - -o /dev/null "$BASE$RETRO_CAMINHO" | grep -ci "content-security-policy: default-src 'none'")
+confere "página pública com CSP fechada" 1 "$csp"
+confere "lista dos links" 200 "$(req admin GET "/api/v1/clientes/$ID_CLI/retrospectiva/links")"
+contem "lista conta o acesso" '"acessos":2'
+nao_contem "lista sem o token" '"token"'
+confere "leitor não gera link" 403 "$(req leitor POST "/api/v1/clientes/$ID_CLI/retrospectiva/links" '{"periodo":"2026-T3"}')"
+confere "link de período aberto" 400 "$(req admin POST "/api/v1/clientes/$ID_CLI/retrospectiva/links" "{\"periodo\":\"$(date +%Y-%m)\"}")"
+confere "link com validade demais" 400 "$(req admin POST "/api/v1/clientes/$ID_CLI/retrospectiva/links" '{"periodo":"2026-T3","dias":365}')"
+confere "revogar link de outro cliente" 404 "$(req admin DELETE "/api/v1/clientes/999999/retrospectiva/links/$RETRO_LINK")"
+confere "revogar link" 200 "$(req admin DELETE "/api/v1/clientes/$ID_CLI/retrospectiva/links/$RETRO_LINK")"
+confere "link revogado não abre" 404 "$(curl -s -o "$TMP/resp" -w '%{http_code}' "$BASE$RETRO_CAMINHO")"
+contem "link revogado explica" 'Retrospectiva indisponível'
+confere "link inventado não abre" 404 "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/retrospectiva/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")"
+confere "link estranho não abre" 404 "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/retrospectiva/x")"
 confere "apaga gestor com partes" 200 "$(req admin DELETE "/api/v1/clientes/$ID_CLI/gestores?telefone=11988881111")"
 confere "gestor sem telefone" 400 "$(req admin PUT /api/v1/clientes/$ID_CLI/gestores '{"nome":"Gestor E2E"}')"
 confere "lista gestores" 200 "$(req admin GET /api/v1/clientes/$ID_CLI/gestores)"

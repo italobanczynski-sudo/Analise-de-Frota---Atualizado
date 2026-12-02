@@ -7,6 +7,8 @@ RUN go mod download
 COPY servidor/ .
 # /painel: o painel novo, já montado (python painel-v2/build.py gera o dist/)
 COPY painel-v2/dist/analise-de-frota.html api/web/painel/novo.html
+# /retrospectiva/<token>: a tela animada da retrospectiva que o cliente abre pelo link
+COPY painel-v2/src/retrospectiva.html api/web/painel/retrospectiva.html
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/servidor .
 
 FROM alpine:3.22

@@ -13,6 +13,7 @@ import (
 	ctfrota "analisefrota/api/controller/frota"
 	ctmapa "analisefrota/api/controller/mapa"
 	ctmensagem "analisefrota/api/controller/mensagem"
+	ctretro "analisefrota/api/controller/retrospectiva"
 	ctusuario "analisefrota/api/controller/usuario"
 	"analisefrota/api/web"
 	"analisefrota/modules/usuario"
@@ -35,6 +36,8 @@ func GetRoutes(r *gin.Engine) {
 	r.GET("/", web.Pagina("entrar.html"))
 	r.GET("/convite", web.Pagina("convite.html"))
 	r.GET("/plataforma", web.Pagina("plataforma.html"))
+	// link da retrospectiva do mês para o cliente: sem login, o token (aleatório, com validade e revogável) é o acesso
+	r.GET("/retrospectiva/:token", ctretro.Publica)
 	r.StaticFS("/estatico", web.Estatico())
 	// navegadores pedem /favicon.ico por conta própria: vai para o ícone da Gobrax
 	r.GET("/favicon.ico", func(c *gin.Context) { c.Redirect(http.StatusMovedPermanently, "/estatico/icone.svg") })
@@ -92,6 +95,9 @@ func GetRoutes(r *gin.Engine) {
 	colab.PUT("/clientes/:id/gestores", ctmensagem.SalvarGestor)
 	colab.DELETE("/clientes/:id/gestores", ctmensagem.ApagarGestor)
 	colab.PUT("/clientes/:id/mensagens/gestor/enviada", ctmensagem.MarcarGestor)
+	colab.GET("/clientes/:id/retrospectiva/links", ctretro.Links)
+	colab.POST("/clientes/:id/retrospectiva/links", ctretro.CriarLink)
+	colab.DELETE("/clientes/:id/retrospectiva/links/:link", ctretro.RevogarLink)
 	// base do painel: o leitor só lê (como o Leitor do Artifact); colaborador e admin gravam
 	colab.PUT("/base/:colecao/:doc", ctbase.Gravar)
 	colab.POST("/base/:colecao", ctbase.Criar)

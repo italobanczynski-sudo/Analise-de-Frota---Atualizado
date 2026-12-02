@@ -1,3 +1,4 @@
 Na construção da imagem (Dockerfile), o painel montado é copiado para esta pasta e embutido no binário:
 - painel-v2/dist/analise-de-frota.html  ->  novo.html   (servido em /painel)
-A cópia fica fora do Git (.gitignore). Sem ela (go test, go build fora do Docker), /painel responde 503.
+- painel-v2/src/retrospectiva.html      ->  retrospectiva.html   (servido em /retrospectiva/<token>, o link do cliente)
+A cópia fica fora do Git (.gitignore). Sem ela (go test, go build fora do Docker), /painel e /retrospectiva/<token> respondem 503.

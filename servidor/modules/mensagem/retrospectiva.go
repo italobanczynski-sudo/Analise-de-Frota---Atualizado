@@ -6,7 +6,6 @@ import (
 	"math"
 	"sort"
 	"strings"
-	"time"
 	"unicode"
 
 	"analisefrota/common/utils"
@@ -14,7 +13,8 @@ import (
 	"analisefrota/modules/premiacao"
 )
 
-// Retrospectiva do mês (estilo "Wrapped"): os números de um mês fechado da frota, no formato que a tela animada
+// Retrospectiva (estilo "Wrapped"): os números de um período fechado da frota — mês, trimestre, semestre ou ano, ver
+// retrospectiva_periodo.go — no formato que a tela animada
 // (painel-v2/src/retrospectiva.html) lê. Só entra o que a plataforma tem: km, veículos e indicadores do diário por
 // veículo, o dia a dia de cada motorista (registros_motoristas) e a nota da premiação de cada mês. Não há meta por
 // grupo de bonificação nem agrupamento por rota na plataforma, então tudo é comparado com o mês anterior; a meta de
@@ -32,14 +32,19 @@ var (
 	rotulosRetro = []string{"Bom", "Atenção", "Crítico"}
 )
 
-var ErrMesRetro = errors.New("a retrospectiva é de um mês que já terminou: escolha um mês anterior ao atual")
+var ErrMesRetro = errors.New("a retrospectiva é de um período que já terminou: escolha um mês (AAAA-MM), trimestre (AAAA-T1 a T4), semestre (AAAA-S1 ou S2) ou ano (AAAA) já fechado")
 
 type Retrospectiva_t struct {
 	Fict         bool              `json:"fict"`
 	Cliente      string            `json:"cliente"`
-	MesRef       string            `json:"mes_ref"` // AAAA-MM
-	Mes          string            `json:"mes"`     // "Novembro"
+	MesRef       string            `json:"mes_ref"` // o período: 2026-11, 2026-T3, 2026-S2 ou 2026
+	Mes          string            `json:"mes"`     // o título: "Novembro", "3º trimestre", "2º semestre" ou "2026"
 	Ano          int               `json:"ano"`
+	Tipo         string            `json:"tipo"`       // mensal, trimestral, semestral ou anual
+	Periodo      string            `json:"periodo"`    // a palavra nos textos: "mês", "trimestre", "semestre" ou "ano"
+	Rotulo       string            `json:"rotulo"`     // "novembro de 2026", "3º trimestre de 2026", "2026"
+	Prep         string            `json:"prep"`       // "de" ou "do" (Retrospectiva de novembro / do 3º trimestre)
+	Curto        string            `json:"curto"`      // "novembro", "3º tri", "2º sem", "2026"
 	Veiculos     int               `json:"veiculos"`   // veículos que rodaram no mês
 	Condutores   int               `json:"condutores"` // condutores que rodaram no mês (sem desligados)
 	Km           float64           `json:"km"`
@@ -69,11 +74,13 @@ type RetroPonto_t struct {
 type RetroInd_t struct {
 	Valor    float64  `json:"valor"`
 	Anterior *float64 `json:"anterior"`
+	Meta     *float64 `json:"meta,omitempty"` // só no link do cliente: a meta das Regras do painel
 }
 
 type RetroConsumo_t struct {
 	KmlAtual    float64  `json:"kmlAtual"`
 	KmlAnterior *float64 `json:"kmlAnterior"`
+	Diesel      *float64 `json:"diesel,omitempty"` // só no link do cliente: o preço do diesel das Regras do painel
 }
 
 type RetroDist_t struct {
@@ -124,21 +131,28 @@ func indicador(chave string) indicador_t {
 	return i
 }
 
-// Retrospectiva monta a retrospectiva de um mês fechado (AAAA-MM; vazio = o mês passado)
-func (m *mensagem_t) Retrospectiva(ctx context.Context, clienteID int64, cliente, mes string) (Retrospectiva_t, error) {
-	atual := utils.DiaBR(m.d.Agora())[:7]
-	if mes == "" {
-		mes = MesAnterior(atual)
+// Retrospectiva monta a retrospectiva de um período fechado (2026-11, 2026-T3, 2026-S2 ou 2026; vazio = o mês passado)
+func (m *mensagem_t) Retrospectiva(ctx context.Context, clienteID int64, cliente, ref string) (Retrospectiva_t, error) {
+	hoje := utils.DiaBR(m.d.Agora())
+	if ref == "" {
+		ref = MesAnterior(hoje[:7])
 	}
-	ini, fim, ok := limitesMes(mes)
-	if !ok || mes >= atual {
+	per, ok := PeriodoRetro(ref)
+	if !ok || !per.Fechado(hoje) {
 		return Retrospectiva_t{}, ErrMesRetro
 	}
-	antIni, _, _ := limitesMes(MesAnterior(mes))
-	veic, err := m.d.Diario.Listar(ctx, clienteID, antIni, fim)
+	ini, fim := per.Ini, per.Fim
+	// o diário aceita até 400 dias por consulta: o período e o anterior vão separados (no anual, 2 anos)
+	ant := per.Anterior()
+	veic, err := m.d.Diario.Listar(ctx, clienteID, ant.Ini, ant.Fim)
 	if err != nil {
 		return Retrospectiva_t{}, err
 	}
+	agora, err := m.d.Diario.Listar(ctx, clienteID, ini, fim)
+	if err != nil {
+		return Retrospectiva_t{}, err
+	}
+	veic = append(veic, agora...)
 	mot, err := m.registrosMotoristas(ctx, clienteID, ini, fim)
 	if err != nil {
 		return Retrospectiva_t{}, err
@@ -154,37 +168,31 @@ func (m *mensagem_t) Retrospectiva(ctx context.Context, clienteID int64, cliente
 		}
 	}
 	prem := map[string][]premiacao.Premiacao_t{}
-	mm := mes
-	for i := 0; i < MesesSerieRetro; i++ {
+	for _, mm := range mesesPremRetro(per) {
 		l, err := m.premiacaoAtiva(ctx, clienteID, mm, desligados)
 		if err != nil {
 			return Retrospectiva_t{}, err
 		}
 		prem[mm] = l
-		mm = MesAnterior(mm)
 	}
-	return MontarRetrospectiva(cliente, mes, veic, ativos, prem), nil
+	return MontarRetrospectiva(cliente, per.Ref, veic, ativos, prem), nil
 }
 
-// limitesMes: primeiro e último dia do mês AAAA-MM
-func limitesMes(mes string) (string, string, bool) {
-	d, err := time.Parse("2006-01", mes)
-	if err != nil {
-		return "", "", false
+// MontarRetrospectiva: ref é o período (2026-11, 2026-T3, 2026-S2 ou 2026); veic são as linhas por veículo do período
+// e do anterior; mot, as linhas por motorista do período (já sem desligados); prem, a premiação de cada mês (AAAA-MM,
+// já sem desligados) do período, do anterior e da série da nota
+func MontarRetrospectiva(cliente, ref string, veic, mot []diario.Registro_t, prem map[string][]premiacao.Premiacao_t) Retrospectiva_t {
+	per, ok := PeriodoRetro(ref)
+	if !ok {
+		return Retrospectiva_t{Cliente: strings.TrimSpace(cliente), MesRef: ref, Top: []RetroNome_t{}, Destaques: []RetroDestaque_t{}}
 	}
-	return d.Format(utils.LayoutDia), d.AddDate(0, 1, -1).Format(utils.LayoutDia), true
-}
-
-// MontarRetrospectiva: veic são as linhas por veículo do mês e do mês anterior; mot, as linhas por motorista do mês
-// (já sem desligados); prem, a premiação de cada mês (AAAA-MM, já sem desligados), do mês do relatório para trás
-func MontarRetrospectiva(cliente, mes string, veic, mot []diario.Registro_t, prem map[string][]premiacao.Premiacao_t) Retrospectiva_t {
-	ini, fim, _ := limitesMes(mes)
-	antIni, antFim, _ := limitesMes(MesAnterior(mes))
-	ano := 0
-	if t, err := time.Parse("2006-01", mes); err == nil {
-		ano = t.Year()
-	}
-	r := Retrospectiva_t{Cliente: strings.TrimSpace(cliente), MesRef: mes, Mes: maiuscula(nomeMes(mes)), Ano: ano, Top: []RetroNome_t{}, Destaques: []RetroDestaque_t{}}
+	ant := per.Anterior()
+	ini, fim, antIni, antFim := per.Ini, per.Fim, ant.Ini, ant.Fim
+	// km mínimo para pódio, destaques e maior evolução: o do mês vezes os meses do período
+	kmMin := float64(KmMinRetro * len(per.Meses))
+	notas, notasAnt := notasPeriodo(prem, per.Meses), notasPeriodo(prem, ant.Meses)
+	r := Retrospectiva_t{Cliente: strings.TrimSpace(cliente), MesRef: per.Ref, Ano: per.Ano, Tipo: per.Tipo, Top: []RetroNome_t{}, Destaques: []RetroDestaque_t{}}
+	r.Mes, r.Periodo, r.Rotulo, r.Prep, r.Curto = per.textos()
 
 	var hoje, antes []diario.Registro_t
 	for _, x := range veic {
@@ -210,15 +218,9 @@ func MontarRetrospectiva(cliente, mes string, veic, mot []diario.Registro_t, pre
 	}
 
 	// nota da premiação: média simples, a série dos meses com nota
-	if n := mediaNotas(prem[mes]); n != nil {
-		r.Nota = &RetroNota_t{Atual: arred1(*n), Anterior: arred1p(mediaNotas(prem[MesAnterior(mes)])), Serie: []RetroPonto_t{}}
-		meses := []string{}
-		mm := mes
-		for i := 0; i < MesesSerieRetro; i++ {
-			meses = append([]string{mm}, meses...)
-			mm = MesAnterior(mm)
-		}
-		for _, m := range meses {
+	if n := mediaNotas(notas); n != nil {
+		r.Nota = &RetroNota_t{Atual: arred1(*n), Anterior: arred1p(mediaNotas(notasAnt)), Serie: []RetroPonto_t{}}
+		for _, m := range mesesSerieRetro(per) {
 			if v := mediaNotas(prem[m]); v != nil {
 				r.Nota.Serie = append(r.Nota.Serie, RetroPonto_t{M: maiuscula(nomeMes(m))[:3], V: arred1(*v)})
 			}
@@ -242,7 +244,7 @@ func MontarRetrospectiva(cliente, mes string, veic, mot []diario.Registro_t, pre
 	// distribuição das notas do mês nas faixas da Nota Gobrax
 	dist := []int{0, 0, 0}
 	tem := false
-	for _, p := range prem[mes] {
+	for _, p := range notas {
 		if p.Nota == nil || *p.Nota < 0 || *p.Nota > 100 {
 			continue
 		}
@@ -276,8 +278,8 @@ func MontarRetrospectiva(cliente, mes string, veic, mot []diario.Registro_t, pre
 		return kmDe[ChaveMotorista(p.Motorista)]
 	}
 	top := []premiacao.Premiacao_t{}
-	for _, p := range prem[mes] {
-		if p.Nota != nil && *p.Nota >= 0 && *p.Nota <= 100 && kmPrem(p) >= KmMinRetro {
+	for _, p := range notas {
+		if p.Nota != nil && *p.Nota >= 0 && *p.Nota <= 100 && kmPrem(p) >= kmMin {
 			top = append(top, p)
 		}
 	}
@@ -296,7 +298,7 @@ func MontarRetrospectiva(cliente, mes string, veic, mot []diario.Registro_t, pre
 
 	// maior evolução: quem mais subiu a nota contra o mês anterior
 	antDe := map[string]float64{}
-	for _, p := range prem[MesAnterior(mes)] {
+	for _, p := range notasAnt {
 		if p.Nota != nil && *p.Nota >= 0 && *p.Nota <= 100 {
 			antDe[ChaveMotorista(p.Motorista)] = *p.Nota
 		}
@@ -312,7 +314,7 @@ func MontarRetrospectiva(cliente, mes string, veic, mot []diario.Registro_t, pre
 	}
 	r.Evolucao = melhor
 
-	r.Destaques = destaquesRetro(conds)
+	r.Destaques = destaquesRetro(conds, kmMin)
 	r.Atencao = atencaoRetro(hoje, antes, mot)
 	return r
 }
@@ -354,10 +356,10 @@ func condutoresRetro(mot []diario.Registro_t) map[string]*condRetro_t {
 }
 
 // destaquesRetro: mais econômico, melhor Faixa Verde, menos motor parado e mais quilômetros, entre quem rodou o mínimo
-func destaquesRetro(conds map[string]*condRetro_t) []RetroDestaque_t {
+func destaquesRetro(conds map[string]*condRetro_t, kmMin float64) []RetroDestaque_t {
 	chaves := make([]string, 0, len(conds))
 	for k, c := range conds {
-		if c.km >= KmMinRetro {
+		if c.km >= kmMin {
 			chaves = append(chaves, k)
 		}
 	}

@@ -334,14 +334,17 @@ button.btn.ghost { background: transparent; color: var(--fg); }
   }
 
   function buildSlides(D) {
-    var L = [], mesL = String(D.mes).toLowerCase(), serie = ((D.nota && D.nota.serie) || []).slice(-8);
+    var L = [], mesL = String(D.mes).toLowerCase(), serie = ((D.nota && D.nota.serie) || []).slice(-12);
+    /* período: mês (padrão), trimestre, semestre ou ano — os textos seguem a palavra que vem nos dados */
+    var P = D.periodo || 'mês', PM = P.charAt(0).toUpperCase() + P.slice(1), PA = P + ' anterior';
+    var ROT = D.rotulo || (mesL + ' de ' + D.ano), PREP = D.prep || 'de', CURTO = D.curto || mesL;
     var temNota = !!(D.nota && D.nota.atual != null);
     var dNota = temNota && D.nota.anterior != null ? D.nota.atual - D.nota.anterior : null;
     var fictNote = function (t) { return D.fict ? t : ''; };
 
     L.push({ t: 'k', bg: 'orbs route', h:
       '<div class="slide">' +
-      '<div class="eyebrow" ' + rise(.1) + '>Retrospectiva de ' + esc(mesL) + ' de ' + D.ano + '</div>' +
+      '<div class="eyebrow" ' + rise(.1) + '>Retrospectiva ' + PREP + ' ' + esc(ROT) + '</div>' +
       '<h1 class="mega" ' + rise(.3) + '>' + esc(D.mes) + '<br>na <em>estrada</em></h1>' +
       '<p class="lead" ' + rise(.7) + '><strong>' + esc(D.cliente) + '</strong><br>' + fmt(D.veiculos, 0) + ' veículos · ' + fmt(D.condutores, 0) + ' condutores</p>' +
       '<p class="hint" ' + rise(1.1) + '>Role para baixo. A música liga no primeiro toque; o botão ♪ desliga.</p>' +
@@ -352,7 +355,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
       '<div class="slide">' +
       '<div class="eyebrow" ' + rise(.1) + '>Sua frota rodou</div>' +
       '<p class="big" ' + rise(.3) + '>' + num(D.km, 0) + '<small>km</small></p>' +
-      '<p class="lead" ' + rise(.8) + '>' + (voltas >= 1 ? 'É cerca de <strong>' + fmt(Math.round(voltas), 0) + ' voltas</strong> ao redor da Terra em um único mês.' : 'Cada quilômetro conta para o resultado do mês.') + '</p>' +
+      '<p class="lead" ' + rise(.8) + '>' + (voltas >= 1 ? 'É cerca de <strong>' + fmt(Math.round(voltas), 0) + ' voltas</strong> ao redor da Terra em um único ' + P + '.' : 'Cada quilômetro conta para o resultado do ' + P + '.') + '</p>' +
       '<p class="foot" ' + rise(1.1) + '>Média de ' + fmt(Math.round(D.km / D.veiculos), 0) + ' km por veículo.</p>' +
       '</div>' });
 
@@ -364,15 +367,15 @@ button.btn.ghost { background: transparent; color: var(--fg); }
       '<div class="slide">' +
       '<div class="eyebrow" ' + rise(.1) + '>Nota média da frota</div>' +
       '<p class="big" ' + rise(.3) + '>' + num(D.nota.atual, 1) + '</p>' +
-      (dNota != null ? pill((dNota >= 0 ? '+' : '−') + fmt(Math.abs(dNota), 1) + ' pontos sobre o mês anterior', dNota >= 0, dNota < 0, .9) : '') +
+      (dNota != null ? pill((dNota >= 0 ? '+' : '−') + fmt(Math.abs(dNota), 1) + ' pontos sobre o ' + PA + '', dNota >= 0, dNota < 0, .9) : '') +
       '<div class="meter" ' + rise(.9) + '><div class="track"><div class="fill" style="width:' + Math.min(100, D.nota.atual) + '%"></div></div></div>' +
-      '<p class="lead" ' + rise(1.1) + '>' + (leadNota || 'Nota média da frota no mês.') + '</p>' +
+      '<p class="lead" ' + rise(1.1) + '>' + (leadNota || 'Nota média da frota no ' + P + '.') + '</p>' +
       '</div>' });
 
     var fv = D.faixaVerde, fvRef = fv ? (fv.meta != null ? fv.meta : fv.anterior) : null, dFv = fv && fvRef != null ? fv.valor - fvRef : null;
     var fvPill = dFv == null ? '' : fv.meta != null
       ? pill(fmt(Math.abs(dFv), 1) + ' p.p. ' + (dFv >= 0 ? 'acima' : 'abaixo') + ' da meta', dFv >= 0, dFv < 0, 1.2, 'align-self:center;')
-      : pill((dFv >= 0 ? '+' : '−') + fmt(Math.abs(dFv), 1) + ' p.p. sobre o mês anterior', dFv >= 0, dFv < 0, 1.2, 'align-self:center;');
+      : pill((dFv >= 0 ? '+' : '−') + fmt(Math.abs(dFv), 1) + ' p.p. sobre o ' + PA + '', dFv >= 0, dFv < 0, 1.2, 'align-self:center;');
     if (fv) L.push({ t: 'k', bg: 'shock rings', h:
       '<div class="slide">' +
       '<div class="eyebrow" ' + rise(.1) + '>Faixa Verde</div>' +
@@ -381,7 +384,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
       '<circle class="arc" cx="100" cy="100" r="86" fill="none" stroke="var(--hi)" stroke-width="16" stroke-linecap="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="' + (100 - Math.min(100, fv.valor)).toFixed(1) + '" transform="rotate(-90 100 100)"/></svg>' +
       '<div class="c"><p class="big">' + num(fv.valor, 1, '%') + '</p></div></div>' +
       fvPill +
-      '<p class="lead" style="align-self:center;text-align:center" ' + rise(1.4) + '>Do tempo rodando foi na faixa ideal de rotação.' + (fv.meta != null ? ' A meta é ' + fmt(fv.meta, 0) + '%.' : fv.anterior != null ? ' No mês anterior: ' + fmt(fv.anterior, 1) + '%.' : '') + '</p>' +
+      '<p class="lead" style="align-self:center;text-align:center" ' + rise(1.4) + '>Do tempo rodando foi na faixa ideal de rotação.' + (fv.meta != null ? ' A meta é ' + fmt(fv.meta, 0) + '%.' : fv.anterior != null ? ' No ' + PA + ': ' + fmt(fv.anterior, 1) + '%.' : '') + '</p>' +
       '</div>' });
 
     var C = D.consumo;
@@ -393,26 +396,26 @@ button.btn.ghost { background: transparent; color: var(--fg); }
         '<div class="eyebrow" ' + rise(.1) + '>Rodar melhor gasta menos</div>' +
         '<p class="big" ' + rise(.3) + '>' + num(Math.round(litros), 0) + '<small>litros</small></p>' +
         pill('+' + fmt(ef, 1) + '% de eficiência: ' + fmt(C.kmlAnterior, 2) + ' para ' + fmt(C.kmlAtual, 2) + ' km/L', true, false, .9) +
-        '<p class="lead" ' + rise(1.1) + '>de diesel que vocês deixaram de queimar em um mês.</p>' +
+        '<p class="lead" ' + rise(1.1) + '>de diesel que vocês deixaram de queimar em um ' + P + '.</p>' +
         '<div class="trio" ' + rise(1.3) + '>' +
         '<div><b>' + num(Math.round(co2 * 10) / 10, 1, ' t') + '</b><span>de CO₂ evitado</span></div>' +
         '<div><b>' + num(Math.round(arv), 0) + '</b><span>árvores equivalentes</span></div>' +
         (C.diesel ? '<div><b>' + (reais >= 10000 ? num(Math.round(reais / 1000), 0, ' mil', 'R$ ') : num(Math.round(reais), 0, '', 'R$ ')) + '</b><span>em diesel economizado</span></div>' : '') +
         '</div>' +
-        '<p class="foot" ' + rise(1.6) + '>' + (D.fict ? '' : 'Comparado com a média de ' + fmt(C.kmlAnterior, 2) + ' km/L do mês anterior, nos mesmos ' + fmt(D.km, 0) + ' km. ') + (C.diesel ? 'Valor em reais com diesel a R$ ' + fmt(C.diesel, 2) + ' por litro' + (D.fict ? ', premissa da simulação' : '') + '.' : '') + '</p>' +
+        '<p class="foot" ' + rise(1.6) + '>' + (D.fict ? '' : 'Comparado com a média de ' + fmt(C.kmlAnterior, 2) + ' km/L do ' + PA + ', nos mesmos ' + fmt(D.km, 0) + ' km. ') + (C.diesel ? 'Valor em reais com diesel a R$ ' + fmt(C.diesel, 2) + ' por litro' + (D.fict ? ', premissa da simulação' : '') + '.' : '') + '</p>' +
         '</div>' });
     }
 
     var M = D.mlp, E = D.embalo, temAnt = !!(M && M.anterior != null), caiu = temAnt && M.valor < M.anterior, dM = temAnt ? Math.abs(M.valor - M.anterior) : 0;
     var mEsc = M ? (M.escala || Math.max(8, Math.ceil(Math.max(M.valor, M.anterior || 0, M.meta || 0) * 1.6))) : 1;
     var txtEmb = !E ? '' : E.limite != null ? ' Embalo ficou em ' + fmt(E.valor, 1) + '%, ' + (E.valor <= E.limite ? 'dentro' : 'acima') + ' do limite de ' + fmt(E.limite, 0) + '%.'
-      : ' Aproveitamento de embalo ficou em ' + fmt(E.valor, 1) + '%' + (E.anterior != null ? ' (' + fmt(E.anterior, 1) + '% no mês anterior)' : '') + '.';
+      : ' Aproveitamento de embalo ficou em ' + fmt(E.valor, 1) + '%' + (E.anterior != null ? ' (' + fmt(E.anterior, 1) + '% no ' + PA + ')' : '') + '.';
     if (M) L.push({ t: 'k', bg: 'road', h:
       '<div class="slide">' +
       '<div class="eyebrow" ' + rise(.1) + '>Motor ligado parado</div>' +
       '<h2 class="title" ' + rise(.25) + '>Quanto <em>menor</em>, melhor.' + (caiu && dM >= 0.05 ? ' E caiu.' : '') + '</h2>' +
       '<p class="big" ' + rise(.5) + '>' + num(M.valor, 1, '%') + '</p>' +
-      (temAnt && dM >= 0.05 ? pill(fmt(dM, 1) + ' ponto' + (dM === 1 ? '' : 's') + (caiu ? ' a menos' : ' a mais') + ' que o mês anterior (' + fmt(M.anterior, 1) + '%)', caiu, caiu, 1) : '') +
+      (temAnt && dM >= 0.05 ? pill(fmt(dM, 1) + ' ponto' + (dM === 1 ? '' : 's') + (caiu ? ' a menos' : ' a mais') + ' que o ' + PA + ' (' + fmt(M.anterior, 1) + '%)', caiu, caiu, 1) : '') +
       '<div class="meter" ' + rise(1.2) + '><div class="row"><span>' + (M.meta != null ? 'Meta: até ' + fmt(M.meta, 0) + '%' : 'Tempo com a ignição ligada') + '</span><span class="chip">menor é melhor</span></div>' +
       '<div class="track"><div class="fill' + (M.meta != null && M.valor <= M.meta ? ' ok' : '') + '" style="width:' + Math.min(100, M.valor / mEsc * 100) + '%"' + (M.meta == null || M.valor <= M.meta ? '' : ' data-bad') + '></div>' + (M.meta != null ? '<div class="tick" style="left:' + Math.min(100, M.meta / mEsc * 100) + '%" data-l="meta ' + fmt(M.meta, 0) + '%"></div>' : '') + '</div></div>' +
       '<p class="foot" ' + rise(1.6) + ' style="margin-top:1rem">Menos motor ligado parado é menos diesel gasto à toa. Escala de 0 a ' + fmt(mEsc, 0) + '%.' + txtEmb + '</p>' +
@@ -440,7 +443,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
       function pd(cls, idx, dly) { var p = T[idx]; return '<div class="pd ' + cls + '" style="--d:' + dly + 's"><div class="av">' + esc(initials(p.nome)) + '</div><div class="nm">' + esc(p.nome) + '</div><div class="pt">' + fmt(p.nota, 1) + '</div><div class="col">' + (idx + 1) + '</div></div>'; }
       L.push({ t: 'k', bg: 'orbs', h:
         '<div class="slide">' +
-        '<div class="eyebrow" ' + rise(.1) + '>Top condutores do mês</div>' +
+        '<div class="eyebrow" ' + rise(.1) + '>Top condutores do ' + P + '</div>' +
         '<h2 class="title" ' + rise(.25) + '>Quem <em>mais brilhou</em> no volante</h2>' +
         '<div class="podium">' + pd('second', 1, .7) + pd('first', 0, .4) + pd('third', 2, 1) + '</div>' +
         (minis ? '<ul class="mini">' + minis + '</ul>' : '') +
@@ -463,10 +466,10 @@ button.btn.ghost { background: transparent; color: var(--fg); }
       var ev = D.evolucao, gain = ev.para - ev.de;
       if (gain > 0) L.push({ t: 'k', bg: 'shock rings', h:
         '<div class="slide">' +
-        '<div class="eyebrow" ' + rise(.1) + '>Maior evolução do mês</div>' +
+        '<div class="eyebrow" ' + rise(.1) + '>Maior evolução do ' + P + '</div>' +
         '<h2 class="mega" style="font-size:clamp(2.4rem,15cqw,4.6rem)" ' + rise(.3) + '>' + esc(ev.nome) + '</h2>' +
         '<p class="big" ' + rise(.6) + '>' + num(Math.round(gain * 10) / 10, 1, '', '+') + '<small>pontos</small></p>' +
-        '<div class="fromto" ' + rise(.9) + '><div><small>mês anterior</small>' + fmt(ev.de, 1) + '</div><div class="arrow"></div><div><small>' + esc(mesL) + '</small>' + fmt(ev.para, 1) + '</div></div>' +
+        '<div class="fromto" ' + rise(.9) + '><div><small>' + PA + '</small>' + fmt(ev.de, 1) + '</div><div class="arrow"></div><div><small>' + esc(CURTO) + '</small>' + fmt(ev.para, 1) + '</div></div>' +
         pill('Maior salto da frota', true, false, 1.3) +
         '</div>' });
     }
@@ -495,28 +498,28 @@ button.btn.ghost { background: transparent; color: var(--fg); }
     }
 
     if (D.atencao) {
-      var A = D.atencao, aRef = A.meta != null ? A.meta : A.anterior, aRot = A.meta != null ? 'meta ' + fmt(A.meta, 0) + '%' : 'mês anterior ' + fmt(A.anterior, 1) + '%';
+      var A = D.atencao, aRef = A.meta != null ? A.meta : A.anterior, aRot = A.meta != null ? 'meta ' + fmt(A.meta, 0) + '%' : '' + PA + ' ' + fmt(A.anterior, 1) + '%';
       L.push({ t: 'w', bg: 'streak', h:
         '<div class="slide">' +
-        '<div class="eyebrow" ' + rise(.1) + '>Para o próximo mês</div>' +
+        '<div class="eyebrow" ' + rise(.1) + '>Para o próximo ' + P + '</div>' +
         '<h2 class="title" ' + rise(.25) + '>Um ponto pede <em>atenção</em></h2>' +
         '<div class="meter" ' + rise(.6) + '><div class="row"><span>' + esc(A.indicador) + '</span><span style="color:var(--warn)">' + num(A.valor, 1, '%') + '</span></div>' +
         '<div class="track"><div class="fill" style="width:' + Math.min(100, A.valor / A.escala * 100) + '%;background:var(--warn)"></div>' + (aRef != null ? '<div class="tick" style="left:' + Math.min(100, aRef / A.escala * 100) + '%" data-l="' + aRot + '"></div>' : '') + '</div></div>' +
-        (A.meta == null && A.anterior != null ? '<p class="lead" style="margin-top:1.4rem" ' + rise(.9) + '>Foi o indicador que mais ' + (A.menorMelhor === false ? 'caiu' : 'subiu') + ' em relação ao mês anterior.</p>' : '') +
-        (A.condutores ? '<p class="lead" style="margin-top:1rem" ' + rise(1) + '>' + (A.condutores === 1 ? '1 condutor concentra ' : A.condutores + ' condutores concentram ') + A.pct + '% ' + (A.meta != null ? 'dos eventos. Uma conversa com eles pode fechar o próximo mês dentro da meta.' : 'disso. Uma conversa com ' + (A.condutores === 1 ? 'ele' : 'eles') + ' pode virar esse número no próximo mês.') + '</p>' : '') +
+        (A.meta == null && A.anterior != null ? '<p class="lead" style="margin-top:1.4rem" ' + rise(.9) + '>Foi o indicador que mais ' + (A.menorMelhor === false ? 'caiu' : 'subiu') + ' em relação ao ' + PA + '.</p>' : '') +
+        (A.condutores ? '<p class="lead" style="margin-top:1rem" ' + rise(1) + '>' + (A.condutores === 1 ? '1 condutor concentra ' : A.condutores + ' condutores concentram ') + A.pct + '% ' + (A.meta != null ? 'dos eventos. Uma conversa com eles pode fechar o próximo ' + P + ' dentro da meta.' : 'disso. Uma conversa com ' + (A.condutores === 1 ? 'ele' : 'eles') + ' pode virar esse número no próximo ' + P + '.') + '</p>' : '') +
         '<p class="foot" ' + rise(1.3) + '>Escala de 0 a ' + fmt(A.escala, 0) + '%.</p>' +
         '</div>' });
     }
 
-    var conq = D.conquista || (dFv != null && dFv >= 0 ? (fv.meta != null ? 'Faixa Verde<br>acima da meta' : 'Faixa Verde<br>em alta') : dNota > 0 ? 'Nota em alta<br>no mês' : 'Mês de ajustes<br>e aprendizado');
+    var conq = D.conquista || (dFv != null && dFv >= 0 ? (fv.meta != null ? 'Faixa Verde<br>acima da meta' : 'Faixa Verde<br>em alta') : dNota > 0 ? 'Nota em alta<br>no ' + P + '' : PM + ' de ajustes<br>e aprendizado');
     L.push({ t: 'y', bg: 'shock orbs', fx: 'confetti', h:
       '<canvas id="cf" class="cf"></canvas>' +
       '<div class="slide">' +
-      '<div class="eyebrow" ' + rise(.1) + '>Conquista do mês</div>' +
+      '<div class="eyebrow" ' + rise(.1) + '>Conquista do ' + P + '</div>' +
       '<h1 class="mega" ' + rise(.3) + '>' + conq + '</h1>' +
-      '<p class="lead" ' + rise(.8) + '>Obrigado por rodar com a Gobrax. No próximo mês, a gente vai por mais um degrau.</p>' +
+      '<p class="lead" ' + rise(.8) + '>Obrigado por rodar com a Gobrax. No próximo ' + P + ', a gente vai por mais um degrau.</p>' +
       '<div class="actions" ' + rise(1.1) + '><button class="btn" data-again type="button">Voltar ao início</button></div>' +
-      '<p class="foot" ' + rise(1.4) + '>' + (D.fict ? 'Simulação com dados fictícios. Na versão real, os números vêm da plataforma Gobrax e mudam por cliente.' : 'Dados da plataforma Gobrax, ' + esc(mesL) + ' de ' + D.ano + '.') + '</p>' +
+      '<p class="foot" ' + rise(1.4) + '>' + (D.fict ? 'Simulação com dados fictícios. Na versão real, os números vêm da plataforma Gobrax e mudam por cliente.' : 'Dados da plataforma Gobrax, ' + esc(ROT) + '.') + '</p>' +
       '</div>' });
     return L;
   }

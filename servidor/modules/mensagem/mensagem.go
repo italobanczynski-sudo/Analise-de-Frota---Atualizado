@@ -48,6 +48,9 @@ type Service_I interface {
 	ApagarGestor(ctx context.Context, clienteID int64, telefone string) error
 	// MarcarGestor registra o compilado do dia como enviado ao telefone do gestor
 	MarcarGestor(ctx context.Context, clienteID int64, dia, tipo, telefone string, usuarioID int64) error
+
+	// Retrospectiva: os números de um mês fechado (AAAA-MM; vazio = o mês passado) para a retrospectiva animada
+	Retrospectiva(ctx context.Context, clienteID int64, cliente, mes string) (Retrospectiva_t, error)
 }
 
 // Deps_t são as dependências; os testes trocam cada uma por um mock

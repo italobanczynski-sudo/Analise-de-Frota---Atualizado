@@ -129,6 +129,13 @@ confere "resumo mensal do gestor" 200 "$(req admin GET "/api/v1/clientes/$ID_CLI
 contem "mensal fecha o mês anterior" 'setembro de 2026'
 confere "marca resumo semanal enviado" 200 "$(req admin PUT /api/v1/clientes/$ID_CLI/mensagens/gestor/enviada '{"dia":"2026-10-07","periodo":"semanal","telefone":"11988881111"}')"
 confere "resumo com período desconhecido" 400 "$(req admin GET "/api/v1/clientes/$ID_CLI/mensagens/gestor?dia=2026-10-07&periodo=anual")"
+confere "retrospectiva de um mês fechado" 200 "$(req admin GET "/api/v1/clientes/$ID_CLI/retrospectiva?mes=2026-09")"
+contem "retrospectiva com o mês e o cliente" '"mes":"Setembro"'
+contem "retrospectiva com dados reais" '"fict":false'
+confere "retrospectiva do mês atual" 400 "$(req admin GET "/api/v1/clientes/$ID_CLI/retrospectiva?mes=$(date +%Y-%m)")"
+confere "retrospectiva com mês inválido" 400 "$(req admin GET "/api/v1/clientes/$ID_CLI/retrospectiva?mes=2026-13")"
+confere "leitor vê a retrospectiva" 200 "$(req leitor GET "/api/v1/clientes/$ID_CLI/retrospectiva?mes=2026-09")"
+confere "retrospectiva de cliente inexistente" 404 "$(req admin GET "/api/v1/clientes/999999/retrospectiva?mes=2026-09")"
 confere "apaga gestor com partes" 200 "$(req admin DELETE "/api/v1/clientes/$ID_CLI/gestores?telefone=11988881111")"
 confere "gestor sem telefone" 400 "$(req admin PUT /api/v1/clientes/$ID_CLI/gestores '{"nome":"Gestor E2E"}')"
 confere "lista gestores" 200 "$(req admin GET /api/v1/clientes/$ID_CLI/gestores)"

@@ -6,6 +6,7 @@ const ROUTES={
   retencao:{t:'Saúde do cliente',i:'shield',f:vRetention},
   plano:{t:'Plano de ação',i:'flag',f:vPlan},
   estudo:{t:'Estudo do projeto',i:'coin',f:vStudy},
+  retro:{t:'Retrospectiva',i:'star',f:vRetro},
   frota:{t:'Frota',i:'truck',f:vFleet,g:'Operação'},
   motoristas:{t:'Motoristas',i:'users',f:vDrivers},
   gestores:{t:'Gestores',i:'msg',f:vGestores},
@@ -290,6 +291,10 @@ const ACT={
   'gest-cancel':()=>{S.u.gEdit=null;go()},
   'gest-sel':el=>{document.querySelectorAll('input[name="gest-sec"]').forEach(i=>{i.checked=el.dataset.v==='1'})},
   'gest-del':el=>apagaGestor(el),
+  /* Retrospectiva do mês */
+  'retro-mes':el=>{const ult=mesAddRetro(TODAY.slice(0,7),-1),m=mesAddRetro(S.u.retroMes||ult,+el.dataset.v);S.u.retroMes=m>ult?ult:m;go()},
+  'retro-full':()=>{const f=$('#retro-frame');if(f&&f.requestFullscreen)f.requestFullscreen().catch(()=>toast('O navegador não deixou abrir em tela cheia.'))},
+  'retro-baixar':()=>{if(!RETRO_ATUAL)return;download(retroArquivo(RETRO_ATUAL),RETRO_ATUAL.html,'text/html;charset=utf-8');toast('Retrospectiva baixada: é só mandar o arquivo ao gestor.')},
   'tel-desl':async el=>{const cid=S.client,x=CONDS[cid];const c=x&&x.lista&&x.lista[+el.dataset.i];if(!c)return;const desl=el.dataset.v==='1';
     if(desl&&!confirm('Desligar '+c.motorista+'?\n\nEle sai da fila de mensagens e o robô do WhatsApp deixa de mandar para ele. Dá para reativar depois.'))return;
     el.disabled=true;const def=CLIENT_DEFS.find(d=>d.id===cid);

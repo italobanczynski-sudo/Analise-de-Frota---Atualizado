@@ -19,6 +19,8 @@ type Mensagem_t struct {
 	Motorista string
 	// Periodo do resumo do gestor: diario, semanal ou mensal (vazio = diário)
 	Periodo string
+	// Mes da retrospectiva (AAAA-MM; vazio = o mês passado)
+	Mes string
 	// VerTelefone: quem só lê (leitor) não recebe o telefone dos motoristas
 	VerTelefone bool
 }

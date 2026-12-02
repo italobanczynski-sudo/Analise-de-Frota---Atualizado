@@ -70,6 +70,7 @@ func GetRoutes(r *gin.Engine) {
 	v1.GET("/clientes/:id/mensagens/gestor", ctmensagem.Gestor)
 	// o que pode ser escolhido para cada gestor receber
 	v1.GET("/mensagens/gestor/secoes", ctmensagem.SecoesGestor)
+	v1.GET("/clientes/:id/retrospectiva", ctmensagem.Retrospectiva)
 	v1.GET("/painel/dados", ctbase.Dados)
 	v1.GET("/base/:colecao", ctbase.Listar)
 

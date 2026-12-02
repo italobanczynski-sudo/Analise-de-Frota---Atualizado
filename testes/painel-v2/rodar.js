@@ -22,7 +22,7 @@ if (!chrome) { console.error('Chrome não encontrado: defina CHROME com o caminh
 
 const ROTAS = ['geral', 'retencao', 'retencao?aba=carteira', 'plano', 'estudo', 'frota', 'frota?aba=indicadores', 'frota?aba=qualidade', 'frota?aba=mapa',
   'motoristas', 'motoristas?aba=comportamento', 'motoristas?aba=comparativo', 'motoristas?aba=semanal', 'motoristas?aba=lista', 'motoristas?aba=mensagens',
-  'motoristas?aba=premiacao', 'gestores', 'dados', 'dados?aba=integracao', 'dados?aba=diagnostico', 'dados?aba=notaconsumo'];
+  'motoristas?aba=premiacao', 'gestores', 'retro', 'dados', 'dados?aba=integracao', 'dados?aba=diagnostico', 'dados?aba=notaconsumo'];
 
 /* roda dentro da página: percorre rotas, abas, segmentos e o painel do condutor; grava o relatório no DOM */
 function varredura(rotas, longo) {
@@ -94,6 +94,16 @@ function varredura(rotas, longo) {
   }, function () { location.hash = '#/motoristas?aba=telefones'; }, function () {}, function () {}, function () {
     var t = (document.getElementById('view') || {}).innerText || '';
     rel.push({ r: 'motoristas · telefones', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Telefones dos condutores/.test(t) || !/TST0A10/.test(t) });
+  }, function () { location.hash = '#/retro'; }, function () {}, function () {}, function () {
+    var t = (document.getElementById('view') || {}).innerText || '', f = document.getElementById('retro-frame'), sd = f ? f.getAttribute('srcdoc') || '' : '';
+    rel.push({ r: 'retrospectiva · dados do cliente', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [],
+      falhou: !/Com os dados do cliente/.test(t) || !/182\.345 km/.test(t) || !/"fict":false/.test(sd) || !/"meta":10/.test(sd) || !/"diesel":/.test(sd) || !/^<!doctype html>/.test(sd) });
+    var b = document.querySelector('[data-act=retro-mes][data-v="-1"]'); if (b) b.click(); else erros.push('HARNESS sem botão Mês anterior');
+  }, function () {}, function () {}, function () {
+    // a tela animada dentro do iframe não monta no tempo virtual do Chrome sem janela (iframe criado depois do
+    // carregamento); ela é conferida sozinha em retrospectiva() e, no navegador de verdade, avisa o painel (data-telas)
+    var t = (document.getElementById('view') || {}).innerText || '';
+    rel.push({ r: 'retrospectiva · mês anterior', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Com os dados do cliente/.test(t) || !document.getElementById('retro-frame') });
   }, function () { location.hash = '#/gestores'; }, function () {}, function () {}, function () {
     // tela Gestores: lista com o que cada um recebe; editar carrega as partes marcadas; salvar manda as partes
     var t = (document.getElementById('view') || {}).innerText || '';
@@ -248,6 +258,21 @@ function dadosServidor() {
   };
   return [cli(1, 'Cliente Teste', 8, false), cli(4, 'Cliente Sem Performance', 5, false, true), cli(2, 'Cliente Sem Nota', 4, true), { id: 3, nome: 'Cliente Novo', registros: [], motoristas: [], odometros: [], premiacoes: [] }];
 }
+// a mesma política do servidor Go (api/web/web.go, cspPainel): a retrospectiva tem de rodar com ela
+const CSP_PAINEL = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; " +
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; " +
+  "font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; " +
+  "connect-src 'self' https://combustivelapi.com.br https://gateway-v3.gobrax.com.br:8889; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+function retroTeste(mes) {
+  return { fict: false, cliente: 'Cliente Teste', mes_ref: mes, mes: 'Novembro', ano: 2026, veiculos: 7, condutores: 9, km: 182345,
+    nota: { atual: 71.4, anterior: 68.2, serie: [{ m: 'Set', v: 66 }, { m: 'Out', v: 68.2 }, { m: 'Nov', v: 71.4 }] },
+    faixaVerde: { valor: 58.3, anterior: null }, consumo: { kmlAtual: 2.71, kmlAnterior: 2.6 }, mlp: { valor: 12.4, anterior: 14.1 },
+    embalo: { valor: 31.5, anterior: 29 }, distribuicao: { cortes: [70, 40], rotulos: ['Bom', 'Atenção', 'Crítico'], v: [5, 3, 1] },
+    top: [{ nome: 'Ana S.', nota: 92.1 }, { nome: 'Bruno L.', nota: 88 }, { nome: 'Carla D.', nota: 85.5 }, { nome: 'Davi M.', nota: 80 }],
+    destaques: [{ k: 'Mais econômico', v: 3.01, d: 2, suf: ' km/l', nome: 'Ana S.' }, { k: 'Mais quilômetros', v: 21000, d: 0, suf: ' km', nome: 'Bruno L.' }],
+    evolucao: { nome: 'Carla D.', de: 70, para: 85.5 },
+    atencao: { indicador: 'Excesso de Velocidade', valor: 3.2, anterior: 1.1, menorMelhor: true, escala: 5, condutores: 2, pct: 80 } };
+}
 function servidor(html) {
   const base = dadosServidor();
   // desligados como o servidor Go faz hoje: saem de motoristas, premiações e de /condutores; nos registros do veículo o
@@ -269,7 +294,9 @@ function servidor(html) {
   const ok = (res, d) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, dados: d })); };
   return http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
-    if (u.pathname === '/painel') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(html); }
+    if (u.pathname === '/painel') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': CSP_PAINEL }); return res.end(html); }
+    // retrospectiva do mês: o formato de mensagem.Retrospectiva_t (com os nulos que o servidor manda)
+    if (/^\/api\/v1\/clientes\/\d+\/retrospectiva$/.test(u.pathname)) return ok(res, retroTeste(u.searchParams.get('mes')));
     if (u.pathname === '/api/v1/auth/eu') return ok(res, { id: 1, nome: 'Pessoa Teste', papel: 'admin' });
     if (u.pathname === '/api/v1/painel/dados') return ok(res, dados);
     if (u.pathname === '/api/v1/base/premissas') return ok(res, [...premissas.entries()].map(([id, d]) => ({ id, dados: d })));
@@ -339,16 +366,17 @@ function relatorio(cenario, dom) {
   return ruins.length;
 }
 
-/* node testes/painel-v2/rodar.js --fotos <pasta>: capturas de tela do modo plataforma, sem a varredura */
+/* node testes/painel-v2/rodar.js --fotos <pasta>: capturas de tela do modo plataforma, sem a varredura
+   (SO=<rota> tira só a dessa tela; ESPERA=<ms> muda o tempo virtual antes da captura) */
 async function fotos(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const srv = servidor(fs.readFileSync(HTML, 'utf8'));
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  for (const r of ['geral', 'retencao', 'frota', 'estudo', 'dados?aba=notaconsumo', 'dados?aba=diagnostico', 'frota?aba=mapa', 'motoristas', 'motoristas?aba=lista', 'motoristas?aba=mensagens', 'motoristas?aba=premiacao', 'gestores', 'plano']) {
+  for (const r of ['geral', 'retencao', 'frota', 'estudo', 'dados?aba=notaconsumo', 'dados?aba=diagnostico', 'frota?aba=mapa', 'motoristas', 'motoristas?aba=lista', 'motoristas?aba=mensagens', 'motoristas?aba=premiacao', 'gestores', 'retro', 'plano'].filter((r) => !process.env.SO || r === process.env.SO)) {
     const perfil = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-'));
     const arq = path.join(dir, r.replace(/\W+/g, '-') + '.png');
     await new Promise((ok) => execFile(chrome, ['--headless=new', '--disable-gpu', '--no-sandbox', '--host-resolver-rules=MAP combustivelapi.com.br 127.0.0.1', '--hide-scrollbars', '--user-data-dir=' + perfil, '--window-size=1440,' + (process.env.ALTURA || 2600),
-      '--virtual-time-budget=15000', '--screenshot=' + arq, 'http://127.0.0.1:' + srv.address().port + '/painel#/' + r], { timeout: 120000 }, () => ok()));
+      '--virtual-time-budget=' + (process.env.ESPERA || 15000), '--screenshot=' + arq, 'http://127.0.0.1:' + srv.address().port + '/painel#/' + r], { timeout: 120000 }, () => ok()));
     try { fs.rmSync(perfil, { recursive: true, force: true }); } catch (x) {}
     console.log(arq);
   }
@@ -532,8 +560,33 @@ async function calculos() {
   return r.erros.length;
 }
 
+/* a retrospectiva (painel-v2/src/retrospectiva.html) com os dados no formato do servidor e com o mínimo (sem nota,
+   sem consumo do mês anterior, sem atenção): todas as telas montadas, sem erro e sem NaN/undefined */
+async function retrospectiva(tmp) {
+  const tpl = fs.readFileSync(path.join(RAIZ, 'painel-v2', 'src', 'retrospectiva.html'), 'utf8');
+  const minimo = { fict: false, cliente: 'Cliente Mínimo', mes: 'Outubro', ano: 2026, veiculos: 1, condutores: 1, km: 900, nota: null, faixaVerde: null,
+    consumo: { kmlAtual: 2.2, kmlAnterior: null }, mlp: { valor: 9, anterior: null }, embalo: null, distribuicao: null, top: [], destaques: [], evolucao: null, atencao: null };
+  let falhas = 0;
+  for (const [nome, d, minTelas] of [['completa', Object.assign(retroTeste('2026-11'), { mlp: { valor: 12.4, anterior: 14.1, meta: 10 }, consumo: { kmlAtual: 2.71, kmlAnterior: 2.6, diesel: 6.2 } }), 12], ['mínima', minimo, 4]]) {
+    const espia = '<script>window.__erros=[];addEventListener("error",function(e){__erros.push(e.message)});setTimeout(function(){var p=document.createElement("pre");p.id="relretro";' +
+      'p.textContent=JSON.stringify({telas:document.querySelectorAll("section.sl").length,erros:__erros,ruim:(document.getElementById("scroll").innerText.match(/NaN|undefined|Infinity|null/g)||[]).length});document.body.appendChild(p)},3000)<\/script>';
+    const html = '<!doctype html><meta charset="utf-8">' + espia + tpl.replace(/\/\*RETRO_DATA_START\*\/[\s\S]*?\/\*RETRO_DATA_END\*\//, () => '/*RETRO_DATA_START*/' + JSON.stringify(d) + '/*RETRO_DATA_END*/');
+    const arq = path.join(tmp, 'retro-' + minTelas + '.html');
+    fs.writeFileSync(arq, html);
+    const dom = await chromeDom('file:///' + arq.replace(/\\/g, '/'));
+    const m = dom.match(/<pre id="relretro">([\s\S]*?)<\/pre>/), r = m ? JSON.parse(decod(m[1])) : null;
+    const ruim = !r || r.erros.length || r.ruim || r.telas < minTelas;
+    console.log(`${ruim ? 'XX' : 'ok'}  retrospectiva ${nome}: ${r ? r.telas + ' telas' + (r.erros.length ? ', erros ' + r.erros.join('; ') : '') + (r.ruim ? ', ' + r.ruim + ' NaN/undefined/null' : '') : 'não montou'}`);
+    falhas += ruim ? 1 : 0;
+  }
+  return falhas;
+}
+
 (async () => {
   if (!fs.existsSync(HTML)) { console.error('Rode antes: python painel-v2/build.py'); process.exit(1); }
+  // --servir [porta]: só o servidor de teste no ar (para abrir /painel no navegador e conferir à mão)
+  const iS = process.argv.indexOf('--servir');
+  if (iS > 0) { const sv = servidor(fs.readFileSync(HTML, 'utf8')); sv.listen(+process.argv[iS + 1] || 8088, '127.0.0.1', () => console.log('http://127.0.0.1:' + sv.address().port + '/painel')); return; }
   const iF = process.argv.indexOf('--fotos');
   if (iF > 0) { await fotos(process.argv[iF + 1] || path.join(os.tmpdir(), 'painel-v2-fotos')); return; }
   const html = injetar(fs.readFileSync(HTML, 'utf8'));
@@ -552,6 +605,7 @@ async function calculos() {
   await new Promise((r) => srv2.listen(0, '127.0.0.1', r));
   falhas += relatorio('modo plataforma com período de 150 dias', await chromeDom('http://127.0.0.1:' + srv2.address().port + '/painel#/geral'));
   srv2.close();
+  falhas += await retrospectiva(tmp);
   fs.rmSync(tmp, { recursive: true, force: true });
   process.exit(falhas ? 1 : 0);
 })();

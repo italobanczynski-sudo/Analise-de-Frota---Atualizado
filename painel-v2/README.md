@@ -22,9 +22,19 @@ No servidor, ele lê:
 | `/api/v1/clientes/:id/mensagens?dia=` | Mensagens do dia com o texto que o robô envia; `PUT`/`DELETE .../mensagens/enviada` marca e desmarca |
 | `PUT /api/v1/clientes/:id/mensagens/telefone` | Cadastra ou apaga o telefone do condutor (só CS e administrador) |
 | `PUT /api/v1/clientes/:id/condutores/desligado` | Desliga (ou reativa) o condutor: sai das telas de motoristas, da fila de mensagens e do robô (só CS e administrador) |
+| `/api/v1/clientes/:id/retrospectiva?mes=` | Números do mês fechado para a tela Retrospectiva |
 | `/mapa/:z/:x/:y` | Mapa-base do OpenStreetMap, servido pelo próprio servidor |
 
 É o único painel: o clássico (`index.html`) saiu em 26/11/2026 e `/painel/classico` redireciona para `/painel`. A fila de Mensagens do dia (marcar e desmarcar enviada) e o cadastro de telefones dos condutores ficam em Motoristas › Mensagens e Motoristas › Telefones. Em Telefones, **Importar planilha** recebe as colunas Nome e Telefone coladas do Excel (ou um .csv), confere cada nome com os condutores do cliente e salva de uma vez. **Desligar** (em cada condutor) tira o motorista das telas de motoristas, da fila de mensagens e do robô do WhatsApp; a seção recolhida **Desligados**, no fim da lista, mostra quem foi desligado e permite reativar.
+
+## Retrospectiva do mês
+
+A tela **Retrospectiva** (menu Análise) mostra o mês fechado da frota em telas animadas, no estilo "Wrapped": km, nota média, Faixa Verde, diesel economizado, motor ligado parado, faixas da Nota Gobrax, pódio, destaques, maior evolução, evolução da nota e o ponto de atenção. A tela animada é `src/retrospectiva.html`, que o build embute como texto (`RETRO_TPL`). O painel troca o bloco entre `/*RETRO_DATA_START*/` e `/*RETRO_DATA_END*/` pelos números do servidor e mostra num iframe (`srcdoc`, `sandbox="allow-scripts"`).
+
+- A plataforma não tem meta por grupo de bonificação nem rota. Por isso as telas comparam com o mês anterior, a de rotas fica de fora, e a tela sem dado não aparece.
+- A meta de motor ligado parado e o diesel vêm das Regras.
+- **Baixar para o cliente** gera o HTML pronto, que abre em qualquer navegador e pode ser mandado ao gestor da própria empresa. Ele contém só números e nomes abreviados ("Marcos T."), sem condutores desligados.
+- Dentro do painel, a tela avisa por `postMessage` quantas telas montou (`data-telas` no iframe).
 
 ## Topo
 
@@ -39,7 +49,7 @@ node testes/painel-v2/rodar.js # varre todas as telas nos dois modos num Chrome 
 
 O `dist/` vai para o Git: o Dockerfile copia esse arquivo para dentro do servidor (`api/web/painel/novo.html`). O CI falha se alguém mexer em `src/` e esquecer de remontar.
 
-`node testes/painel-v2/rodar.js --fotos <pasta>` tira capturas das telas principais no modo plataforma.
+`node testes/painel-v2/rodar.js --fotos <pasta>` tira capturas das telas principais no modo plataforma (`SO=retro` só uma tela). `--servir 8088` deixa só o servidor de teste no ar para abrir `/painel` no navegador. O iframe da Retrospectiva não monta no tempo virtual do Chrome sem janela, então a varredura confere a tela animada sozinha, com os dados completos e com o mínimo.
 
 ## Estrutura
 
@@ -51,6 +61,7 @@ O `dist/` vai para o Git: o Dockerfile copia esse arquivo para dentro do servido
 - `src/views_b.js` Frota e Motoristas
 - `src/views_d.js` gráficos dos Motoristas, Mensagens, Plano de ação
 - `src/views_c.js` Regras e integração
+- `src/views_e.js` Retrospectiva do mês (a tela animada é `src/retrospectiva.html`)
 - `src/app.js`     rotas, ações, conta, sino de notificações
 - `src/style.css`  Design System Gobrax
 - `vendor/`        Leaflet 1.9.4 embutido

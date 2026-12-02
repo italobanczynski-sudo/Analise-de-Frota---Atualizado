@@ -177,7 +177,7 @@ async function enviarDoCliente(wa, c, dia, conta) {
 // Compilado do gestor: o resumo da frota do cliente no dia (nota de premiação, produtividade, condutores avaliados,
 // média da frota, indicadores e os 5 condutores que mais precisam de atenção) para cada gestor cadastrado em
 // Configurações › Gestores da frota. Diferente da análise dos motoristas; marcado na plataforma para não repetir.
-async function enviarGestores(wa, c, dia, conta) {
+async function enviarGestores(wa, c, dia, conta, soNome = '') {
   let compilado;
   try {
     compilado = await chamar('GET', `/api/v1/clientes/${encodeURIComponent(c.id)}/mensagens/gestor?dia=${dia}`);
@@ -185,8 +185,14 @@ async function enviarGestores(wa, c, dia, conta) {
     log(`${c.nome}: compilado do gestor indisponível (${e.message})`);
     return;
   }
-  const fila = gestoresPendentes(compilado);
-  if (!(compilado.gestores || []).length) return;
+  const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
+  const fila = gestoresPendentes(compilado).filter((g) => !soNome || semAcento(g.nome).includes(semAcento(soNome)));
+  if (!(compilado.gestores || []).length) { if (soNome) log(`${c.nome}: nenhum gestor cadastrado (tela Gestores)`); return; }
+  if (soNome && !fila.length) {
+    const ja = (compilado.gestores || []).filter((g) => semAcento(g.nome).includes(semAcento(soNome)) && g.enviada);
+    log(ja.length ? `${c.nome}: o resumo de ${dia} já foi enviado a ${ja.map((g) => g.nome).join(', ')}` : `${c.nome}: nenhum gestor com o nome "${soNome}" (cadastrados: ${(compilado.gestores || []).map((g) => g.nome || 'sem nome').join(', ')})`);
+    return;
+  }
   if (!(compilado.veiculos > 0)) { log(`${c.nome}: nenhum veículo rodou em ${dia}; sem compilado para o gestor`); return; }
   log(`${c.nome}: compilado da frota para ${fila.length} gestor(es)`);
   for (const g of fila) {
@@ -195,7 +201,7 @@ async function enviarGestores(wa, c, dia, conta) {
       conta.pendentes.push({ cliente: c.nome, motorista: 'gestor ' + (g.nome || ''), motivo: 'limite de mensagens do dia' });
       continue;
     }
-    if (MODO === 'teste') { log(`  [teste] mandaria o compilado para ${quem}`); continue; }
+    if (MODO.startsWith('teste')) { log(`  [teste] mandaria o compilado para ${quem}`); continue; }
     try {
       const id = await wa.getNumberId(g.telefone);
       if (!id) {
@@ -214,6 +220,21 @@ async function enviarGestores(wa, c, dia, conta) {
     }
     await dormir(pausaAleatoria(CFG.pausaMin, CFG.pausaMax));
   }
+}
+
+// Resumo da frota de ontem só para os gestores de UM cliente (ou só o gestor com esse nome), fora da rodada diária.
+//   node robo.mjs teste-gestor "Cliente" ["Nome do gestor"] → mostra a quem mandaria
+//   node robo.mjs gestor       "Cliente" ["Nome do gestor"] → envia e marca na plataforma (quem já recebeu não repete)
+async function resumoGestor(dia, nomeCliente, nomeGestor) {
+  const sem = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+  if (!sem(nomeCliente)) throw new Error('Uso: node robo.mjs gestor "Nome do cliente" ["Nome do gestor"]');
+  const clientes = (await chamar('GET', '/api/v1/clientes')).filter((c) => sem(c.nome).includes(sem(nomeCliente)));
+  if (clientes.length !== 1) throw new Error(clientes.length ? `"${nomeCliente}" casa com mais de um cliente: ${clientes.map((c) => c.nome).join(', ')}` : `Cliente "${nomeCliente}" não encontrado.`);
+  const conta = { n: 0, enviadas: [], erros: [], pendentes: [], semTelefone: 0 };
+  const wa = MODO === 'gestor' ? await abrirWhatsAppComRetentativa() : null;
+  try { await enviarGestores(wa, clientes[0], dia, conta, nomeGestor || ''); }
+  finally { if (wa) { await dormir(8000); await wa.fechar(); } }
+  log(`== fim: resumo de ${dia} enviado a ${conta.n} gestor(es)${conta.erros.length ? `, ${conta.erros.length} com erro: ${conta.erros.map((e) => e.motivo).join('; ')}` : ''}`);
 }
 
 // Teste de envio de verdade, sem tocar nos motoristas: manda UMA mensagem de exemplo (a análise de ontem do primeiro
@@ -343,6 +364,7 @@ async function principal() {
   if (MODO === 'teste-envio') return testeEnvio(dia);
   if (MODO === 'enviar-um') return enviarUm(dia, process.argv[3]);
   if (MODO === 'comunicado' || MODO === 'teste-comunicado') return comunicado(process.argv[3], process.argv[4], process.argv[5]);
+  if (MODO === 'gestor' || MODO === 'teste-gestor') return resumoGestor(dia, process.argv[3], process.argv[4]);
   const wa = MODO === 'teste' ? null : await abrirWhatsAppComRetentativa();
   await comunicadosProgramados(wa);
   const feitos = new Set(), conta = { n: 0, enviadas: [], erros: [], pendentes: [], semTelefone: 0 };

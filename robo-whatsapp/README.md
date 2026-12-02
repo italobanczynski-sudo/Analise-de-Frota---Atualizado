@@ -29,6 +29,12 @@ Depois das mensagens dos condutores de cada cliente, o robô manda ao **gestor d
 - Cada gestor recebe uma vez por dia; o envio fica marcado na plataforma, então rodar de novo não repete.
 - Se nenhum veículo rodou no dia, o gestor não recebe nada. `npm run teste` mostra a quais gestores mandaria.
 - O texto pode ser conferido e mandado à mão em **Motoristas › Mensagens › Resumo do gestor**.
+- Para mandar agora o resumo de ontem só aos gestores de um cliente (ou a um gestor pelo nome), fora das 08:00:
+
+```
+node robo.mjs teste-gestor "Xtsul" "Lucas"   # só mostra a quem mandaria
+node robo.mjs gestor       "Xtsul" "Lucas"   # envia e marca (quem já recebeu não repete)
+```
 
 ## Comunicado com imagem para os condutores de um cliente
 

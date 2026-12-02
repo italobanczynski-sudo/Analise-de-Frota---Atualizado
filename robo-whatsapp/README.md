@@ -21,6 +21,15 @@ Todo dia às 08:00 manda a análise de ontem (Mensagens do dia) a cada motorista
 - O computador precisa estar ligado e com internet. Se o WhatsApp desconectar o aparelho (ex.: celular sem abrir o WhatsApp por 14 dias), rode `npm run parear` de novo.
 - Para enviar agora, sem esperar o horário: `npm run enviar`. Para tirar o agendamento: `Unregister-ScheduledTask -TaskName "Robo WhatsApp Gobrax" -Confirm:$false`.
 
+## Resumo do gestor (compilado da frota)
+
+Depois das mensagens dos condutores de cada cliente, o robô manda ao **gestor da frota** uma mensagem diferente: o resumo da frota inteira no dia (nota de premiação, produtividade, condutores avaliados, média geral da frota, indicadores e os 5 condutores que mais precisam de atenção).
+
+- Cadastre o gestor no painel em **Motoristas › Telefones › Gestores da frota** (pode haver mais de um por cliente).
+- Cada gestor recebe uma vez por dia; o envio fica marcado na plataforma, então rodar de novo não repete.
+- Se nenhum veículo rodou no dia, o gestor não recebe nada. `npm run teste` mostra a quais gestores mandaria.
+- O texto pode ser conferido e mandado à mão em **Motoristas › Mensagens › Resumo do gestor**.
+
 ## Comunicado com imagem para os condutores de um cliente
 
 Manda uma imagem (com legenda opcional) a todos os condutores **com telefone** de um cliente, menos os **desligados**. Não mexe nas Mensagens do dia.

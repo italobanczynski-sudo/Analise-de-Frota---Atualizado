@@ -31,6 +31,18 @@ export const mascarar = (t) => (t ? '••••' + String(t).slice(-4) : 'sem 
 // Pausa entre mensagens, em ms, sorteada entre min e max segundos
 export const pausaAleatoria = (min, max, sorteio = Math.random) => Math.round((min + sorteio() * Math.max(0, max - min)) * 1000);
 
+// Compilado do gestor (resumo da frota): a quais gestores mandar. Só se a frota rodou no dia, só gestor com telefone
+// e ainda não marcado; o mesmo número cadastrado duas vezes vai uma vez só.
+export function gestoresPendentes(compilado) {
+  if (!compilado || !(compilado.veiculos > 0)) return [];
+  const vistos = new Set();
+  return (compilado.gestores || []).filter((g) => {
+    if (!g.telefone || g.enviada || vistos.has(g.telefone)) return false;
+    vistos.add(g.telefone);
+    return true;
+  });
+}
+
 // Comunicado (imagem para todos os condutores de um cliente): quem recebe. Só quem tem telefone, não foi desligado
 // e ainda não recebeu este comunicado (ja = nomes já enviados); o mesmo número em dois condutores vai uma vez só.
 export function destinatariosComunicado(condutores, ja = new Set()) {

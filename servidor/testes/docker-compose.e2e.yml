@@ -6,6 +6,8 @@ services:
       URL_PUBLICA: http://localhost:18080
       ORIGENS_PERMITIDAS: http://localhost:18080
       COLETA_AUTOMATICA: "false"
+      # os usuários do teste são @exemplo.com (o padrão aceita só e-mails da Gobrax)
+      DOMINIOS_EMAIL: exemplo.com
       # sem SMTP: nenhum e-mail sai; o código de acesso aparece só no log (o teste o lê de lá)
       SMTP_HOST: ""
       SMTP_REMETENTE: ""

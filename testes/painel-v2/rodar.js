@@ -84,10 +84,16 @@ function varredura(rotas, longo) {
     var b = document.querySelector('[data-act=msgs-mark]'); if (b) b.click(); else erros.push('HARNESS sem botão Marcar enviada');
   }, function () {}, function () {
     var t = (document.getElementById('view') || {}).innerText || '';
-    rel.push({ r: 'mensagens · marcar enviada', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: (t.match(/ENVIADA \d/g) || []).length < 2 });
+    // 2 condutores enviados (1 já vinha, 1 marcado agora) + 1 gestor que já vinha enviado
+    rel.push({ r: 'mensagens · marcar enviada', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: (t.match(/ENVIADA \d/g) || []).length < 3 });
+    rel.push({ r: 'mensagens · resumo do gestor', len: t.length, erros: [], sus: 0, ctx: [], attr: [], falhou: !/Resumo do gestor/.test(t) || !/Gestor Teste/.test(t) || !/resumo da frota Cliente Teste/.test(t) });
+    var g = document.querySelector('[data-act=gest-mark]'); if (g) g.click(); else erros.push('HARNESS sem botão Marcar enviada do gestor');
+  }, function () {}, function () {
+    var t = (document.getElementById('view') || {}).innerText || '';
+    rel.push({ r: 'mensagens · marcar resumo do gestor', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: (t.match(/ENVIADA \d/g) || []).length < 4 });
   }, function () { location.hash = '#/motoristas?aba=telefones'; }, function () {}, function () {}, function () {
     var t = (document.getElementById('view') || {}).innerText || '';
-    rel.push({ r: 'motoristas · telefones', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Telefones dos condutores/.test(t) || !/TST0A10/.test(t) });
+    rel.push({ r: 'motoristas · telefones', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Telefones dos condutores/.test(t) || !/TST0A10/.test(t) || !/Gestores da frota/.test(t) || !/Gestor Teste/.test(t) });
   }, function () {
     // importar planilha: cabeçalho, um condutor da plataforma (troca o número) e um que não existe
     var b = document.querySelector('[data-act=tel-imp]'); if (b) b.click(); else erros.push('HARNESS sem botão Importar planilha');
@@ -256,6 +262,18 @@ function servidor(html) {
     if (/^\/api\/v1\/clientes\/\d+\/condutores\/desligado$/.test(u.pathname)) { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { const j = JSON.parse(b); if (j.desligado) desligados.set(j.motorista, new Date().toISOString()); else desligados.delete(j.motorista); dados = dadosAtuais(); ok(res, { motorista: j.motorista, desligado: !!j.desligado }); }); return; }
     if (/^\/api\/v1\/clientes\/\d+\/condutores\/desligados$/.test(u.pathname)) return ok(res, [...desligados.entries()].map(([motorista, em]) => ({ motorista, desligado_em: em })));
     if (/^\/api\/v1\/clientes\/\d+\/mensagens\/telefone$/.test(u.pathname)) { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => ok(res, { telefone: JSON.parse(b).telefone ? '5511988887777' : '' })); return; }
+    // resumo do gestor (compilado da frota) e gestores da frota
+    if (/^\/api\/v1\/clientes\/\d+\/mensagens\/gestor$/.test(u.pathname)) {
+      const texto = 'Bom dia! Aqui está o resumo da frota Cliente Teste.';
+      return ok(res, { dia: u.searchParams.get('dia'), veiculos: 3, condutores: 3, km: 950, texto, atencao: [], indicadores: [],
+        gestores: [{ nome: 'Gestor Teste', telefone: '5511977776666', texto, enviada: null }, { nome: '', telefone: '5511977775555', texto, enviada: '2026-01-01T10:00:00Z' }] });
+    }
+    if (/^\/api\/v1\/clientes\/\d+\/mensagens\/gestor\/enviada$/.test(u.pathname)) return ok(res, { enviada: true });
+    if (/^\/api\/v1\/clientes\/\d+\/gestores$/.test(u.pathname)) {
+      if (req.method === 'GET') return ok(res, [{ nome: 'Gestor Teste', telefone: '5511977776666' }]);
+      if (req.method === 'DELETE') return ok(res, { apagado: true });
+      let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => ok(res, { nome: JSON.parse(b).nome, telefone: '5511977774444' })); return;
+    }
     let m = u.pathname.match(/^\/api\/v1\/clientes\/(\d+)\/(ao-vivo|mensagens\/enviadas|condutores)$/);
     if (m) {
       const c = dados.find((x) => String(x.id) === m[1]);

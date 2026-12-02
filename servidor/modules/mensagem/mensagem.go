@@ -37,6 +37,16 @@ type Service_I interface {
 	Reativar(ctx context.Context, clienteID int64, motorista string) error
 	// Desligados lista os motoristas desligados do cliente (para reativar); NovoFiltro os tira dos demais dados
 	Desligados(ctx context.Context, clienteID int64) ([]Desligado_t, error)
+
+	// Gestor monta o compilado da frota no dia para o gestor (cliente = nome que vai no texto) e os gestores com o texto de cada um
+	Gestor(ctx context.Context, clienteID int64, cliente, dia string) (MensagemGestor_t, error)
+	// Gestores lista os gestores cadastrados do cliente
+	Gestores(ctx context.Context, clienteID int64) ([]GestorEnvio_t, error)
+	// SalvarGestor cadastra o gestor (o mesmo telefone troca o nome) e devolve o telefone gravado
+	SalvarGestor(ctx context.Context, clienteID int64, nome, telefone string, usuarioID int64) (string, error)
+	ApagarGestor(ctx context.Context, clienteID int64, telefone string) error
+	// MarcarGestor registra o compilado do dia como enviado ao telefone do gestor
+	MarcarGestor(ctx context.Context, clienteID int64, dia, telefone string, usuarioID int64) error
 }
 
 // Deps_t são as dependências; os testes trocam cada uma por um mock
@@ -45,15 +55,17 @@ type Deps_t struct {
 	Telefones mensagem_repo.Telefones_I
 	// Desligados: nil vale como nenhum desligado
 	Desligados mensagem_repo.Desligados_I
-	Diario     diario.Service_I
-	Premiacao  premiacao.Service_I
-	Agora      func() time.Time
+	// Gestores: nil vale como nenhum gestor cadastrado
+	Gestores  mensagem_repo.Gestores_I
+	Diario    diario.Service_I
+	Premiacao premiacao.Service_I
+	Agora     func() time.Time
 }
 
 type mensagem_t struct{ d Deps_t }
 
 func NewMensagem() Service_I {
-	return &mensagem_t{d: Deps_t{Repo: mensagem_repo.NewRepository(), Telefones: mensagem_repo.NewTelefones(), Desligados: mensagem_repo.NewDesligados(), Diario: diario.NewDiario(), Premiacao: premiacao.NewPremiacao(), Agora: time.Now}}
+	return &mensagem_t{d: Deps_t{Repo: mensagem_repo.NewRepository(), Telefones: mensagem_repo.NewTelefones(), Desligados: mensagem_repo.NewDesligados(), Gestores: mensagem_repo.NewGestores(), Diario: diario.NewDiario(), Premiacao: premiacao.NewPremiacao(), Agora: time.Now}}
 }
 
 // NewMensagemCom recebe as dependências (usado nos testes)

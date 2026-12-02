@@ -280,6 +280,12 @@ const ACT={
   'msgs-tel':async el=>{const m=msgsItem(el);const i=$('#msgs-tel-'+el.dataset.i);if(!m||!i||!i.value.trim())return;el.disabled=true;await salvaTelefone(S.client,m.motorista,i.value);go()},
   'tel-save':async el=>{const x=CONDS[S.client];const c=x&&x.lista&&x.lista[+el.dataset.i];const i=$('#tel-'+el.dataset.i);if(!c||!i)return;el.disabled=true;await salvaTelefone(S.client,c.motorista,i.value);go()},
   'tel-filter':el=>{S.u.telF=el.dataset.v;go()},
+  /* Resumo do gestor e gestores da frota */
+  'gest-copy':async el=>{const x=GESTD[el.dataset.k];if(x&&x.r)toast(await copyText(x.r.texto||'')?'Resumo copiado':'Não foi possível copiar')},
+  'gest-wa':el=>{const g=gestItem(el);if(g)copyText(g.texto)},
+  'gest-mark':el=>marcaGestor(el),
+  'gest-add':el=>salvaGestor(el),
+  'gest-del':el=>apagaGestor(el),
   'tel-desl':async el=>{const cid=S.client,x=CONDS[cid];const c=x&&x.lista&&x.lista[+el.dataset.i];if(!c)return;const desl=el.dataset.v==='1';
     if(desl&&!confirm('Desligar '+c.motorista+'?\n\nEle sai da fila de mensagens e o robô do WhatsApp deixa de mandar para ele. Dá para reativar depois.'))return;
     el.disabled=true;const def=CLIENT_DEFS.find(d=>d.id===cid);

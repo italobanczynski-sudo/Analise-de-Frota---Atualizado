@@ -1,5 +1,5 @@
 // Robô do WhatsApp: todo dia de manhã manda as Mensagens do dia (análise de ontem) a cada motorista com telefone
-// cadastrado e marca como enviada na plataforma. Roda NESTE computador, com o WhatsApp Web aberto por baixo.
+// cadastrado e marca como enviada na plataforma; depois, o compilado da frota a cada gestor cadastrado. Roda NESTE computador, com o WhatsApp Web aberto por baixo.
 //
 //   node robo.mjs parear      → mostra o QR Code: no celular, WhatsApp › Dispositivos conectados › Conectar
 //   node robo.mjs teste       → mostra o que seria enviado hoje, sem enviar nem marcar nada
@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pendentes, telefonesRepetidos, dadosProntos, ontemBR, mascarar, pausaAleatoria, destinatariosComunicado } from './regras.mjs';
+import { pendentes, telefonesRepetidos, dadosProntos, ontemBR, mascarar, pausaAleatoria, destinatariosComunicado, gestoresPendentes } from './regras.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const MODO = process.argv[2] || 'enviar';
@@ -174,6 +174,48 @@ async function enviarDoCliente(wa, c, dia, conta) {
   }
 }
 
+// Compilado do gestor: o resumo da frota do cliente no dia (nota de premiação, produtividade, condutores avaliados,
+// média da frota, indicadores e os 5 condutores que mais precisam de atenção) para cada gestor cadastrado em
+// Configurações › Gestores da frota. Diferente da análise dos motoristas; marcado na plataforma para não repetir.
+async function enviarGestores(wa, c, dia, conta) {
+  let compilado;
+  try {
+    compilado = await chamar('GET', `/api/v1/clientes/${encodeURIComponent(c.id)}/mensagens/gestor?dia=${dia}`);
+  } catch (e) {
+    log(`${c.nome}: compilado do gestor indisponível (${e.message})`);
+    return;
+  }
+  const fila = gestoresPendentes(compilado);
+  if (!(compilado.gestores || []).length) return;
+  if (!(compilado.veiculos > 0)) { log(`${c.nome}: nenhum veículo rodou em ${dia}; sem compilado para o gestor`); return; }
+  log(`${c.nome}: compilado da frota para ${fila.length} gestor(es)`);
+  for (const g of fila) {
+    const quem = `gestor${g.nome ? ' ' + g.nome : ''} (${mascarar(g.telefone)})`;
+    if (conta.n >= CFG.maxPorDia) {
+      conta.pendentes.push({ cliente: c.nome, motorista: 'gestor ' + (g.nome || ''), motivo: 'limite de mensagens do dia' });
+      continue;
+    }
+    if (MODO === 'teste') { log(`  [teste] mandaria o compilado para ${quem}`); continue; }
+    try {
+      const id = await wa.getNumberId(g.telefone);
+      if (!id) {
+        log(`  ${quem}: este número não tem WhatsApp; confira o cadastro`);
+        conta.erros.push({ cliente: c.nome, motorista: 'gestor ' + (g.nome || ''), motivo: 'o número do gestor não tem WhatsApp; confira o cadastro' });
+        continue;
+      }
+      await wa.sendMessage(id._serialized, g.texto || compilado.texto);
+      await chamar('PUT', `/api/v1/clientes/${encodeURIComponent(c.id)}/mensagens/gestor/enviada`, { dia, telefone: g.telefone });
+      conta.n++;
+      conta.enviadas.push({ cliente: c.nome, motorista: 'gestor ' + (g.nome || '') });
+      log(`  compilado enviado para ${quem}`);
+    } catch (e) {
+      log(`  ERRO com ${quem}: ${e.message}`);
+      conta.erros.push({ cliente: c.nome, motorista: 'gestor ' + (g.nome || ''), motivo: String(e.message || e).slice(0, 200) });
+    }
+    await dormir(pausaAleatoria(CFG.pausaMin, CFG.pausaMax));
+  }
+}
+
 // Teste de envio de verdade, sem tocar nos motoristas: manda UMA mensagem de exemplo (a análise de ontem do primeiro
 // motorista que houver) para o TELEFONE_TESTE do .env e não marca nada como enviado.
 async function testeEnvio(dia) {
@@ -313,6 +355,7 @@ async function principal() {
         if (feitos.has(c.id)) continue;
         if (!dadosProntos(c.coleta, dia)) { esperando.push(c.nome); continue; }
         await enviarDoCliente(wa, c, dia, conta);
+        await enviarGestores(wa, c, dia, conta);
         feitos.add(c.id);
       }
       if (!esperando.length) break;

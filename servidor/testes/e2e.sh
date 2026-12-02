@@ -110,6 +110,23 @@ confere "telefone de cliente inexistente" 404 "$(req admin PUT /api/v1/clientes/
 confere "condutores do cliente" 200 "$(req admin GET /api/v1/clientes/$ID_CLI/condutores)"
 confere "condutores de cliente inexistente" 404 "$(req admin GET /api/v1/clientes/999999/condutores)"
 confere "apaga telefone (vazio)" 200 "$(req admin PUT /api/v1/clientes/$ID_CLI/mensagens/telefone '{"motorista":"motorista e2e","telefone":""}')"
+confere "cadastra gestor da frota" 200 "$(req admin PUT /api/v1/clientes/$ID_CLI/gestores '{"nome":"Gestor E2E","telefone":"(11) 98888-0000"}')"
+contem "telefone do gestor com o 55" '"telefone":"5511988880000"'
+confere "gestor sem telefone" 400 "$(req admin PUT /api/v1/clientes/$ID_CLI/gestores '{"nome":"Gestor E2E"}')"
+confere "lista gestores" 200 "$(req admin GET /api/v1/clientes/$ID_CLI/gestores)"
+contem "gestor na lista" '"nome":"Gestor E2E"'
+confere "compilado do gestor" 200 "$(req admin GET "/api/v1/clientes/$ID_CLI/mensagens/gestor?dia=2026-10-01")"
+contem "compilado com o texto" '"texto":"Bom dia'
+confere "compilado com dia futuro" 400 "$(req admin GET "/api/v1/clientes/$ID_CLI/mensagens/gestor?dia=2999-01-01")"
+confere "marca compilado enviado" 200 "$(req admin PUT /api/v1/clientes/$ID_CLI/mensagens/gestor/enviada '{"dia":"2026-10-01","telefone":"11988880000"}')"
+confere "marca compilado de telefone que não é gestor" 404 "$(req admin PUT /api/v1/clientes/$ID_CLI/mensagens/gestor/enviada '{"dia":"2026-10-01","telefone":"11977770000"}')"
+confere "compilado mostra enviado" 200 "$(req admin GET "/api/v1/clientes/$ID_CLI/mensagens/gestor?dia=2026-10-01")"
+contem "gestor marcado" '"enviada":"20'
+confere "leitor vê o compilado" 200 "$(req leitor GET "/api/v1/clientes/$ID_CLI/mensagens/gestor?dia=2026-10-01")"
+contem "leitor sem o telefone do gestor" '"telefone":""'
+confere "leitor não vê gestores" 403 "$(req leitor GET /api/v1/clientes/$ID_CLI/gestores)"
+confere "leitor não cadastra gestor" 403 "$(req leitor PUT /api/v1/clientes/$ID_CLI/gestores '{"telefone":"11900000000"}')"
+confere "apaga gestor" 200 "$(req admin DELETE "/api/v1/clientes/$ID_CLI/gestores?telefone=5511988880000")"
 
 echo "== permissões do leitor"
 confere "leitor vê clientes" 200 "$(req leitor GET /api/v1/clientes)"

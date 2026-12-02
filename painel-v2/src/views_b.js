@@ -62,7 +62,7 @@ function vDrivers(C0){
   const tabs=tabsHtml([['resumo','Resumo'],['comportamento','Comportamento'],['comparativo','Comparativo'],['semanal','Resultado semanal'],['lista','Condutores',null],['mensagens','Mensagens'],['premiacao','Nota e premiação']].concat(REAL.on&&podeEditarContrato()?[['telefones','Telefones']]:[]),u.drvTab,'drv-tab');
   const head=pageH('Motoristas',`${esc(C.def.name)} · ${C.P.label} · comparado com ${C.P.cmpArt}`,`<button class="btn ghost" data-act="csv" data-w="drivers">${ico('download',16)} Exportar CSV</button>`);
   const note=REAL.on?`<div class="xs muted" style="margin:-12px 0 16px">${C.byDrv?'Cada linha é um motorista, com o dado só do tempo em que ele estava vinculado a cada veículo (vínculo da API Gobrax).':'Sem motorista vinculado na API: cada linha é um veículo.'}</div>`:'';
-  return head+tabs+note+({resumo:drvResumo,comportamento:drvBehavior,lista:drvList,comparativo:drvCompare2,semanal:drvWeekly2,mensagens:drvMessages,premiacao:drvPrize,telefones:drvPhones}[u.drvTab]||drvResumo)(C);
+  return head+tabs+note+({resumo:drvResumo,comportamento:drvBehavior,lista:drvList,comparativo:drvCompare2,semanal:drvWeekly2,mensagens:drvMessages,premiacao:drvPrize,telefones:C=>(REAL.on?gestPhones(C):'')+drvPhones(C)}[u.drvTab]||drvResumo)(C);
 }
 function drvList(C){
   const u=S.u;let rows=drvRows(C);
@@ -105,7 +105,7 @@ function drvMessages(C){
   const hist=msgHist(C);
   const evo=hist.length?msgEvolution(C,hist):REAL.on?`<div class="card rise"><div class="empty"><b>${REAL.busy['msg'+(C.rcid||C.cid)]?'Carregando as mensagens enviadas…':'Nenhuma mensagem marcada como enviada'}</b>Quando o CS ou o robô marcar uma mensagem como enviada, a evolução da nota aparece aqui.</div></div>`:'';
   const nav=`<div class="row"><button class="btn sm ghost" data-act="msg-day" data-v="-1" aria-label="Dia anterior" style="transform:scaleX(-1)">${ico('chev',14)}</button><input class="inp" type="date" style="width:160px;height:34px" max="${TODAY}" value="${u.msgDay}" data-chg="msg-day" aria-label="Dia"><button class="btn sm ghost" data-act="msg-day" data-v="1" aria-label="Próximo dia">${ico('chev',14)}</button></div>`;
-  if(REAL.on)return evo+msgDiaBlock(C,u.msgDay,nav);
+  if(REAL.on)return evo+gestDiaBlock(C,u.msgDay)+msgDiaBlock(C,u.msgDay,nav);
   return evo+`<div class="card rise sec">${cardH('Mensagem do dia',`${msgs.length} condutores rodaram em ${fmt.dmy(u.msgDay)}`,`<div class="row"><button class="btn sm ghost" data-act="msg-day" data-v="-1" aria-label="Dia anterior" style="transform:scaleX(-1)">${ico('chev',14)}</button><input class="inp" type="date" style="width:160px;height:34px" max="${TODAY}" value="${u.msgDay}" data-chg="msg-day" aria-label="Dia"><button class="btn sm ghost" data-act="msg-day" data-v="1" aria-label="Próximo dia">${ico('chev',14)}</button></div>`)}<div class="grid g2">${msgs.length?msgs.map(m=>msgCardHtml(C,m,t)).join(''):'<div class="empty" style="grid-column:1/-1"><b>Ninguém rodou nesse dia</b>Escolha outra data.</div>'}</div></div>`;
 }
 /* ---------- Mensagens do dia (servidor): o mesmo texto que o robô envia; CS marca e desmarca o que foi enviado ---------- */
@@ -144,6 +144,65 @@ async function salvaTelefone(cid,motorista,valor){
   const def=CLIENT_DEFS.find(c=>c.id===cid);
   try{const r=await srv('/api/v1/clientes/'+def.srvId+'/mensagens/telefone','PUT',{motorista,telefone:valor});const t=(r&&r.telefone)||'';aplicaTelefone(cid,motorista,t);toast(t?'Telefone de '+motorista+' salvo.':'Telefone de '+motorista+' apagado.');return true}
   catch(e){toast(e.message);return false}
+}
+
+/* ---------- Resumo do gestor (servidor): o compilado da frota inteira no dia, diferente da análise de cada condutor.
+   Nota de premiação, produtividade, condutores avaliados, média da frota, indicadores e os 5 que mais precisam de atenção.
+   O robô manda junto com as mensagens do dia a cada gestor cadastrado em Telefones › Gestores da frota. ---------- */
+const GESTD={},GESTS={};
+function gestDe(C,dia){
+  const k=(C.rcid||C.cid)+'|'+dia;
+  if(!GESTD[k]){GESTD[k]={busy:true};srv('/api/v1/clientes/'+C.def.srvId+'/mensagens/gestor?dia='+dia).then(r=>{GESTD[k]={r:r||{}}}).catch(e=>{GESTD[k]={err:e.message}}).finally(recarregaMot('mensagens'))}
+  return[k,GESTD[k]];
+}
+function gestDiaBlock(C,dia){
+  const [k,x]=gestDe(C,dia);const pode=podeEditarContrato();
+  const card=(sub,corpo)=>`<div class="card rise sec">${cardH('Resumo do gestor',sub)}${corpo}</div>`;
+  if(x.busy)return card('Carregando…','<div class="skel" style="min-height:120px"></div>');
+  if(x.err)return card('Não foi possível carregar',`<div class="empty"><b>${esc(x.err)}</b></div>`);
+  const r=x.r,gs=r.gestores||[],env=gs.filter(g=>g.enviada).length;
+  const quando=d=>new Date(d).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+  const linhas=gs.map((g,i)=>{const da=`data-k="${esc(k)}" data-i="${i}"`;const wa=g.telefone&&r.veiculos?waUrl(g.telefone,g.texto):null;
+    return`<div class="row" style="justify-content:space-between;gap:8px;padding:10px 0 0;margin-top:10px;border-top:1px solid var(--line)"><div><b>${esc(g.nome||'Gestor')}</b> <span class="xs muted">${esc(g.telefone||'')}</span></div>
+    <div class="row" style="gap:6px">${g.enviada?`<span class="badge ok">ENVIADA ${quando(g.enviada)}</span>`:'<span class="badge n">A ENVIAR</span>'}${pode&&wa?`<a class="btn sm primary" href="${wa}" target="_blank" rel="noopener" data-act="gest-wa" ${da}>${ico('msg',14)} WhatsApp</a>`:''}${pode&&!g.enviada&&r.veiculos?`<button class="btn sm ghost" data-act="gest-mark" ${da}>${ico('check',14)} Marcar enviada</button>`:''}</div></div>`}).join('');
+  const sub=r.veiculos?`Frota em ${fmt.dmy(dia)} · ${r.condutores||0} condutores avaliados · ${gs.length?`${env} de ${gs.length} gestor${gs.length===1?'':'es'} com envio`:'nenhum gestor cadastrado'}`:`Nenhum veículo rodou em ${fmt.dmy(dia)}`;
+  const semG=gs.length?'':`<div class="xs muted" style="margin-top:10px">${pode?'Cadastre o gestor em Telefones › Gestores da frota para o robô do WhatsApp enviar todo dia.':'Nenhum gestor cadastrado.'}</div>`;
+  return card(sub,`<div class="xs muted" style="margin:-4px 0 12px">Mensagem própria do gestor: o compilado da frota inteira, diferente da análise que cada condutor recebe.</div>
+    <div class="bubble" style="white-space:pre-wrap">${esc(r.texto||'')}</div><div class="row" style="margin-top:8px"><button class="btn sm ghost" data-act="gest-copy" data-k="${esc(k)}">${ico('copy',14)} Copiar</button></div>${linhas}${semG}`);
+}
+const gestItem=el=>{const x=GESTD[el.dataset.k];return x&&x.r&&x.r.gestores?x.r.gestores[+el.dataset.i]:null};
+async function marcaGestor(el){
+  const g=gestItem(el),dia=el.dataset.k.split('|')[1],def=CLIENT_DEFS.find(c=>c.id===S.client);if(!g||!def)return;el.disabled=true;
+  try{await srv('/api/v1/clientes/'+def.srvId+'/mensagens/gestor/enviada','PUT',{dia,telefone:g.telefone});g.enviada=new Date().toISOString();toast('Resumo marcado como enviado a '+(g.nome||'o gestor')+'.')}
+  catch(e){toast(e.message)}
+  go();
+}
+/* Gestores da frota (CS e administrador): quem recebe o Resumo do gestor */
+function gestPhones(C){
+  const cid=C.rcid||C.cid;const pode=podeEditarContrato();
+  if(!GESTS[cid]){GESTS[cid]={busy:true};srv('/api/v1/clientes/'+C.def.srvId+'/gestores').then(l=>{GESTS[cid]={lista:l||[]}}).catch(e=>{GESTS[cid]={err:e.message}}).finally(recarregaMot('telefones'))}
+  const x=GESTS[cid];
+  const card=corpo=>`<div class="card rise sec">${cardH('Gestores da frota','Recebem todo dia, pelo robô do WhatsApp, o resumo da frota inteira (nota de premiação, produtividade, condutores avaliados, média e indicadores, e os 5 condutores que mais precisam de atenção). É uma mensagem diferente da dos condutores.')}${corpo}</div>`;
+  if(x.busy)return card('<div class="skel" style="min-height:80px"></div>');
+  if(x.err)return card(`<div class="empty"><b>Não foi possível carregar</b>${esc(x.err)}</div>`);
+  const linhas=x.lista.map((g,i)=>`<tr><td><b>${esc(g.nome||'—')}</b></td><td class="num">${esc(g.telefone)}</td><td><div class="row" style="flex-wrap:nowrap;gap:6px"><a class="btn sm ghost" href="${waUrl(g.telefone,'')}" target="_blank" rel="noopener">${ico('msg',14)} Conferir</a>${pode?`<button class="btn sm ghost" data-act="gest-del" data-i="${i}">Remover</button>`:''}</div></td></tr>`).join('');
+  const form=pode?`<div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"><input class="inp" id="gest-nome" placeholder="Nome do gestor" maxlength="80" style="max-width:240px;height:34px" aria-label="Nome do gestor"><input class="inp" id="gest-tel" type="tel" placeholder="Telefone (DDD + número)" style="max-width:220px;height:34px" aria-label="Telefone do gestor"><button class="btn sm primary" data-act="gest-add">Adicionar gestor</button></div>`:'';
+  return card(`${x.lista.length?`<div class="scroll-x"><table class="tbl"><thead><tr><th>Gestor</th><th>Telefone</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>`:'<div class="empty"><b>Nenhum gestor cadastrado</b>Adicione abaixo quem deve receber o resumo da frota.</div>'}${form}`);
+}
+async function salvaGestor(el){
+  const cid=S.client,def=CLIENT_DEFS.find(c=>c.id===cid),n=$('#gest-nome'),t=$('#gest-tel');if(!def||!t||!t.value.trim()){toast('Informe o telefone do gestor.');return}
+  el.disabled=true;
+  try{const r=await srv('/api/v1/clientes/'+def.srvId+'/gestores','PUT',{nome:n?n.value.trim():'',telefone:t.value});toast('Gestor '+((r&&r.nome)||'')+' salvo.');delete GESTS[cid];for(const key in GESTD)if(key.startsWith(cid+'|'))delete GESTD[key]}
+  catch(e){toast(e.message)}
+  go();
+}
+async function apagaGestor(el){
+  const cid=S.client,def=CLIENT_DEFS.find(c=>c.id===cid),x=GESTS[cid],g=x&&x.lista&&x.lista[+el.dataset.i];if(!def||!g)return;
+  if(!confirm('Remover '+(g.nome||g.telefone)+' dos gestores?\n\nEle deixa de receber o resumo da frota.'))return;
+  el.disabled=true;
+  try{await srv('/api/v1/clientes/'+def.srvId+'/gestores?telefone='+encodeURIComponent(g.telefone),'DELETE');toast('Gestor removido.');delete GESTS[cid];for(const key in GESTD)if(key.startsWith(cid+'|'))delete GESTD[key]}
+  catch(e){toast(e.message)}
+  go();
 }
 
 /* ---------- Telefones dos condutores (CS e administrador): quem rodou nos últimos 90 dias e quem já tem telefone ---------- */

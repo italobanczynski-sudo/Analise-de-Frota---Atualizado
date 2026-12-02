@@ -1,0 +1,300 @@
+package mensagem
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"unicode"
+
+	"analisefrota/modules/diario"
+	"analisefrota/modules/premiacao"
+)
+
+// Compilado do gestor: a frota inteira num dia, diferente da análise individual dos motoristas. Nota de premiação
+// (média simples dos motoristas, como a "Performance média" da plataforma Gobrax), produtividade (km, veículos,
+// km por veículo), condutores avaliados, média de consumo e os indicadores da frota contra o último dia em que a
+// frota rodou, e os condutores que mais precisam de atenção (menor nota do mês entre os que rodaram no dia).
+
+// QuantosAtencao: quantos condutores entram na lista de atenção do gestor
+const QuantosAtencao = 5
+
+// ResumoFrota_t são os números do compilado da frota num dia
+type ResumoFrota_t struct {
+	Dia          string             `json:"dia"`
+	DiaAnterior  string             `json:"dia_anterior"` // último dia antes em que a frota rodou (vazio = nenhum em DiasComparacao)
+	Km           *float64           `json:"km"`
+	Veiculos     int                `json:"veiculos"` // veículos que rodaram no dia
+	KmPorVeiculo *float64           `json:"km_por_veiculo"`
+	Condutores   int                `json:"condutores"` // condutores avaliados no dia (com análise, sem desligados)
+	Kml          *float64           `json:"kml"`
+	Nota         *float64           `json:"nota"`          // média das notas do mês do dia
+	NotaAnterior *float64           `json:"nota_anterior"` // média das notas do mês anterior
+	Melhorou     int                `json:"melhorou"`
+	Piorou       int                `json:"piorou"`
+	Comparados   int                `json:"comparados"`
+	Foco         string             `json:"foco"`
+	FocoRotulo   string             `json:"foco_rotulo"`
+	Atencao      []Atencao_t        `json:"atencao"`
+	Indicadores  []IndicadorFrota_t `json:"indicadores"`
+	textos       map[string]string
+}
+
+// IndicadorFrota_t é um indicador da frota no dia contra o dia anterior
+type IndicadorFrota_t struct {
+	Chave    string   `json:"chave"`
+	Rotulo   string   `json:"rotulo"`
+	Valor    *float64 `json:"valor"`
+	Anterior *float64 `json:"anterior"`
+	Sentido  int      `json:"sentido"` // 1 melhorou, -1 piorou, 0 estável ou sem comparação
+}
+
+// Atencao_t é um condutor que precisa de atenção: a nota do mês e o ponto que mais piorou no dia
+type Atencao_t struct {
+	Motorista  string   `json:"motorista"`
+	Nota       *float64 `json:"nota"`
+	Foco       string   `json:"foco"`
+	FocoRotulo string   `json:"foco_rotulo"`
+	Piorou     int      `json:"piorou"`
+}
+
+// MensagemGestor_t é o compilado pronto para mandar e a quem mandar
+type MensagemGestor_t struct {
+	ResumoFrota_t
+	Texto    string          `json:"texto"` // sem o nome do gestor
+	Gestores []GestorEnvio_t `json:"gestores"`
+}
+
+// GestorEnvio_t é um gestor do cliente com o texto dele (com o nome) e se o compilado do dia já foi enviado
+type GestorEnvio_t struct {
+	Nome     string  `json:"nome"`
+	Telefone string  `json:"telefone"`
+	Texto    string  `json:"texto"`
+	Enviada  *string `json:"enviada"` // quando foi marcado (RFC 3339); nil = ainda não
+}
+
+// TextoGestorTemplate é o modelo do compilado; {{chave}} são trocados em TextoGestor
+const TextoGestorTemplate = `Bom dia{{nome}}! Aqui está o resumo da frota {{cliente}} de {{dia}}{{comparado}}:
+
+⭐ Nota de premiação: {{nota}}
+🛣️ Produtividade: {{produtividade}}
+👥 Condutores avaliados no dia: {{condutores}}
+⛽ Média geral da frota: {{kml}}
+
+📊 Indicadores da frota:
+🟢 Início de Faixa Verde: {{inicio_faixa_verde}}
+🚛 Aproveitamento de Embalo: {{embalo}}
+⏸️ Motor Ligado Parado: {{motor_ocioso}}
+🔺 Acelerando acima do Verde: {{excesso_rotacao}}
+🚨 Excesso de Velocidade: {{tempo_excesso_velocidade}}
+🎯 Piloto Automático: {{piloto_automatico}}
+🦶 Pedal Crítico: {{pressao_acelerador}}
+
+📈 {{evolucao}}
+🎯 Ponto de atenção: {{foco}}{{atencao}}
+
+Bom trabalho!`
+
+// MontarFrota monta o compilado do dia. veic são as linhas por veículo do dia e dos DiasComparacao anteriores
+// (diario.Listar); resumos são as análises dos condutores do dia (já sem desligados); premAtual e premAnterior são
+// a premiação do mês do dia e do mês anterior (já sem desligados).
+func MontarFrota(cliente, dia string, veic []diario.Registro_t, resumos []Resumo_t, premAtual, premAnterior []premiacao.Premiacao_t, parcial bool) ResumoFrota_t {
+	hoje, antes := []diario.Registro_t{}, []diario.Registro_t{}
+	anterior := ""
+	for _, r := range veic {
+		if !r.Rodou {
+			continue
+		}
+		if r.Dia == dia {
+			hoje = append(hoje, r)
+		} else if r.Dia < dia && r.Dia > anterior {
+			anterior = r.Dia
+		}
+	}
+	for _, r := range veic {
+		if r.Rodou && r.Dia == anterior && anterior != "" {
+			antes = append(antes, r)
+		}
+	}
+	placas := map[string]bool{}
+	for _, r := range hoje {
+		placas[r.Placa] = true
+	}
+	f := ResumoFrota_t{Dia: dia, DiaAnterior: anterior, Km: soma(hoje, km), Veiculos: len(placas), Condutores: len(resumos),
+		Kml: agregar(hoje, kml), Nota: mediaNotas(premAtual), NotaAnterior: mediaNotas(premAnterior), Indicadores: []IndicadorFrota_t{}}
+	if f.Km != nil && f.Veiculos > 0 {
+		x := *f.Km / float64(f.Veiculos)
+		f.KmPorVeiculo = &x
+	}
+	comps := []comparacao_t{{kml, f.Kml, agregar(antes, kml)}}
+	for _, ind := range indicadores {
+		comps = append(comps, comparacao_t{ind, agregar(hoje, ind), agregar(antes, ind)})
+	}
+	f.Melhorou, f.Piorou, f.Comparados = contar(comps)
+	for _, c := range comps[1:] {
+		f.Indicadores = append(f.Indicadores, IndicadorFrota_t{Chave: c.ind.chave, Rotulo: c.ind.rotulo, Valor: c.hoje, Anterior: c.media, Sentido: c.sentido()})
+	}
+	p := piorIndicador(comps[1:])
+	if p != nil {
+		f.Foco, f.FocoRotulo = p.ind.chave, p.ind.rotulo
+	}
+	f.Atencao = condutoresAtencao(resumos, QuantosAtencao)
+
+	t := map[string]string{
+		"cliente":       strings.TrimSpace(cliente),
+		"dia":           dataBR(dia),
+		"comparado":     comparadoCom(anterior),
+		"nota":          textoNotaFrota(f.Nota, f.NotaAnterior, dia[:7], parcial),
+		"produtividade": textoProdutividade(f),
+		"condutores":    fmt.Sprint(f.Condutores),
+		"evolucao":      evolucaoFrota(f, anterior),
+		"foco":          focoFrota(p, anterior),
+		"atencao":       textoAtencao(f.Atencao),
+	}
+	for _, c := range comps {
+		t[c.ind.chave] = c.texto()
+	}
+	f.textos = t
+	return f
+}
+
+// TextoGestor preenche o modelo; nome vazio = sem o nome do gestor na saudação
+func (f ResumoFrota_t) TextoGestor(nome string) string {
+	if f.Veiculos == 0 {
+		return fmt.Sprintf("Bom dia%s! Em %s nenhum veículo da frota %s rodou, então não há resumo da frota para este dia.", saudacao(nome), dataBR(f.Dia), f.textos["cliente"])
+	}
+	t := strings.ReplaceAll(TextoGestorTemplate, "{{nome}}", saudacao(nome))
+	for k, v := range f.textos {
+		t = strings.ReplaceAll(t, "{{"+k+"}}", v)
+	}
+	return t
+}
+
+func saudacao(nome string) string {
+	if p := primeiroNome(nome); strings.TrimSpace(nome) != "" {
+		return ", " + p
+	}
+	return ""
+}
+
+// mediaNotas: média simples das notas de 0 a 100 (cada motorista conta uma vez, como na plataforma Gobrax)
+func mediaNotas(prem []premiacao.Premiacao_t) *float64 {
+	var s float64
+	n := 0
+	for _, p := range prem {
+		if p.Nota == nil || *p.Nota < 0 || *p.Nota > 100 {
+			continue
+		}
+		s += *p.Nota
+		n++
+	}
+	if n == 0 {
+		return nil
+	}
+	x := s / float64(n)
+	return &x
+}
+
+func textoNotaFrota(atual, anterior *float64, mes string, parcial bool) string {
+	return textoNota(Nota_t{Mes: mes, Atual: atual, Anterior: anterior, Parcial: parcial})
+}
+
+func textoProdutividade(f ResumoFrota_t) string {
+	v := "veículos"
+	if f.Veiculos == 1 {
+		v = "veículo"
+	}
+	t := textoKm(f.Km) + " rodados · " + fmt.Sprint(f.Veiculos) + " " + v
+	if f.KmPorVeiculo != nil {
+		t += " · " + num(*f.KmPorVeiculo, 0) + " km por veículo"
+	}
+	return t
+}
+
+func evolucaoFrota(f ResumoFrota_t, anterior string) string {
+	if anterior == "" {
+		return "Ainda não há um dia anterior da frota para comparar."
+	}
+	if f.Comparados == 0 {
+		return "Neste dia não houve indicadores registrados para comparar com o dia " + dataBR(anterior) + "."
+	}
+	t := fmt.Sprintf("A frota melhorou em %d dos %d indicadores", f.Melhorou, f.Comparados)
+	if f.Piorou > 0 {
+		t += fmt.Sprintf(" e tem %d a melhorar", f.Piorou)
+	}
+	return t + "."
+}
+
+func focoFrota(p *comparacao_t, anterior string) string {
+	if anterior == "" {
+		return "a partir do próximo dia o resumo aponta o indicador que mais piorou."
+	}
+	if p == nil {
+		return "nenhum indicador da frota piorou mais de " + num(pioraMinima, 0) + " pts em relação ao dia " + dataBR(anterior) + "."
+	}
+	return fmt.Sprintf("%s ficou em %s%% (no dia %s: %s%%).", p.ind.rotulo, num(*p.hoje, 1), dataBR(anterior), num(*p.media, 1))
+}
+
+// condutoresAtencao: os que rodaram no dia, da menor nota do mês para a maior; sem nota vão depois, os que mais
+// pioraram no dia primeiro
+func condutoresAtencao(resumos []Resumo_t, n int) []Atencao_t {
+	l := make([]Atencao_t, 0, len(resumos))
+	for _, r := range resumos {
+		l = append(l, Atencao_t{Motorista: r.Motorista, Nota: r.Nota, Foco: r.Foco, FocoRotulo: r.FocoRotulo, Piorou: r.Piorou})
+	}
+	sort.SliceStable(l, func(i, j int) bool {
+		a, b := l[i], l[j]
+		if (a.Nota == nil) != (b.Nota == nil) {
+			return a.Nota != nil
+		}
+		if a.Nota != nil && *a.Nota != *b.Nota {
+			return *a.Nota < *b.Nota
+		}
+		if a.Piorou != b.Piorou {
+			return a.Piorou > b.Piorou
+		}
+		return ChaveMotorista(a.Motorista) < ChaveMotorista(b.Motorista)
+	})
+	if len(l) > n {
+		l = l[:n]
+	}
+	return l
+}
+
+func textoAtencao(l []Atencao_t) string {
+	if len(l) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n\n🔸 Condutores que mais precisam de atenção:")
+	for i, a := range l {
+		b.WriteString(fmt.Sprintf("\n%d. %s", i+1, nomeCurto(a.Motorista)))
+		partes := []string{}
+		if a.Nota != nil {
+			partes = append(partes, "nota "+num(*a.Nota, 1))
+		} else {
+			partes = append(partes, "sem nota no mês")
+		}
+		if a.FocoRotulo != "" {
+			partes = append(partes, a.FocoRotulo)
+		}
+		b.WriteString(": " + strings.Join(partes, " · "))
+	}
+	return b.String()
+}
+
+// nomeCurto: primeiro e último nome, com só a inicial maiúscula ("JOAO DA SILVA" vira "Joao Silva")
+func nomeCurto(nome string) string {
+	p := strings.Fields(nome)
+	if len(p) == 0 {
+		return "condutor"
+	}
+	if len(p) > 1 {
+		p = []string{p[0], p[len(p)-1]}
+	}
+	for i, s := range p {
+		r := []rune(strings.ToLower(s))
+		r[0] = unicode.ToUpper(r[0])
+		p[i] = string(r)
+	}
+	return strings.Join(p, " ")
+}

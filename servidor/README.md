@@ -142,6 +142,9 @@ Respostas: `{"ok": true, "dados": ...}` ou `{"ok": false, "erro": "..."}`. Toda 
 | `PUT /api/v1/clientes/:id/condutores/desligado` `{motorista, desligado}` | colaborador, admin | Desliga o motorista do cliente (`false` reativa): ele sai de condutores, mensagens, enviadas, acompanhamento, premiação e dos motoristas do painel; os totais dos veículos continuam |
 | `GET /api/v1/clientes/:id/condutores/desligados` | colaborador, admin | Motoristas desligados (`motorista`, `desligado_em`), a única lista em que aparecem, para reativar |
 | `PUT /api/v1/clientes/:id/mensagens/telefone` `{motorista, telefone}` | colaborador, admin | Grava o telefone do motorista para a fila de envio (vazio apaga). O leitor recebe a lista de mensagens sem telefone |
+| `GET /api/v1/clientes/:id/mensagens/gestor?dia=AAAA-MM-DD` | todos | Resumo do gestor: o compilado da frota no dia (sem `dia`: ontem) — nota de premiação (média simples dos motoristas), km, veículos, km por veículo, condutores avaliados, km/l e indicadores da frota contra o último dia em que a frota rodou, os 5 condutores com menor nota do mês (`atencao`), o `texto` e os `gestores` com o texto de cada um e se já foi enviado. O leitor recebe sem telefone |
+| `GET`/`PUT`/`DELETE /api/v1/clientes/:id/gestores` `{nome, telefone}` / `?telefone=` | colaborador, admin | Gestores da frota que recebem o resumo do gestor (vários por cliente; o telefone é a chave) |
+| `PUT /api/v1/clientes/:id/mensagens/gestor/enviada` `{dia, telefone}` | colaborador, admin | Marca o resumo do dia como enviado ao gestor (o robô não repete) |
 
 A documentação da API Gobrax (externa) está na aba **API Gobrax** do painel (`#/api`).
 

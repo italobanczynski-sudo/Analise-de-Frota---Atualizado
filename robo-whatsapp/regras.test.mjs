@@ -46,3 +46,12 @@ test('comunicado: só quem tem telefone, não desligado, uma vez por número e s
   assert.deepEqual(destinatariosComunicado(l, new Set(['F'])).map((c) => c.motorista), ['A', 'E']);
   assert.deepEqual(destinatariosComunicado(null), []);
 });
+
+test('compilado do gestor: só se a frota rodou, gestor com telefone, não enviado, uma vez por número', async () => {
+  const { gestoresPendentes } = await import('./regras.mjs');
+  const gestores = [{ nome: 'A', telefone: '5511900000000' }, { nome: 'B', telefone: '' }, { nome: 'C', telefone: '5511900000001', enviada: '2026-12-02T08:00:00Z' },
+    { nome: 'D', telefone: '5511900000000' }, { nome: 'E', telefone: '5511900000002' }];
+  assert.deepEqual(gestoresPendentes({ veiculos: 3, gestores }).map((g) => g.nome), ['A', 'E']);
+  assert.deepEqual(gestoresPendentes({ veiculos: 0, gestores }), []);
+  assert.deepEqual(gestoresPendentes(null), []);
+});

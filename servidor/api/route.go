@@ -66,6 +66,8 @@ func GetRoutes(r *gin.Engine) {
 	v1.GET("/clientes/:id/mensagens", ctmensagem.Listar)
 	v1.GET("/clientes/:id/mensagens/acompanhamento", ctmensagem.Acompanhamento)
 	v1.GET("/clientes/:id/mensagens/enviadas", ctmensagem.Enviadas)
+	// compilado da frota para o gestor (o leitor recebe sem os telefones)
+	v1.GET("/clientes/:id/mensagens/gestor", ctmensagem.Gestor)
 	v1.GET("/painel/dados", ctbase.Dados)
 	v1.GET("/base/:colecao", ctbase.Listar)
 
@@ -82,6 +84,11 @@ func GetRoutes(r *gin.Engine) {
 	colab.PUT("/clientes/:id/condutores/desligado", ctmensagem.Desligado)
 	// lista dos desligados (eles saem de condutores, mensagens, premiação e dos motoristas do painel), para reativar
 	colab.GET("/clientes/:id/condutores/desligados", ctmensagem.Desligados)
+	// gestores da frota: recebem o compilado diário da frota (robô e painel)
+	colab.GET("/clientes/:id/gestores", ctmensagem.Gestores)
+	colab.PUT("/clientes/:id/gestores", ctmensagem.SalvarGestor)
+	colab.DELETE("/clientes/:id/gestores", ctmensagem.ApagarGestor)
+	colab.PUT("/clientes/:id/mensagens/gestor/enviada", ctmensagem.MarcarGestor)
 	// base do painel: o leitor só lê (como o Leitor do Artifact); colaborador e admin gravam
 	colab.PUT("/base/:colecao/:doc", ctbase.Gravar)
 	colab.POST("/base/:colecao", ctbase.Criar)

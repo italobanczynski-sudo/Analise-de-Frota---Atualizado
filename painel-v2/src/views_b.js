@@ -150,9 +150,9 @@ async function salvaTelefone(cid,motorista,valor){
    Nota de premiação, produtividade, condutores avaliados, média da frota, indicadores e os 5 que mais precisam de atenção.
    O robô manda junto com as mensagens do dia a cada gestor cadastrado em Telefones › Gestores da frota. ---------- */
 const GESTD={},GESTS={};
-function gestDe(C,dia){
-  const k=(C.rcid||C.cid)+'|'+dia;
-  if(!GESTD[k]){GESTD[k]={busy:true};srv('/api/v1/clientes/'+C.def.srvId+'/mensagens/gestor?dia='+dia).then(r=>{GESTD[k]={r:r||{}}}).catch(e=>{GESTD[k]={err:e.message}}).finally(()=>{recarregaMot('mensagens')();recarregaGest()})}
+function gestDe(C,dia,tipo='diario'){
+  const k=(C.rcid||C.cid)+'|'+dia+'|'+tipo;
+  if(!GESTD[k]){GESTD[k]={busy:true};srv('/api/v1/clientes/'+C.def.srvId+'/mensagens/gestor?dia='+dia+'&periodo='+tipo).then(r=>{GESTD[k]={r:r||{}}}).catch(e=>{GESTD[k]={err:e.message}}).finally(()=>{recarregaMot('mensagens')();recarregaGest()})}
   return[k,GESTD[k]];
 }
 function gestDiaBlock(C,dia){
@@ -172,14 +172,15 @@ function gestDiaBlock(C,dia){
 }
 const gestItem=el=>{const x=GESTD[el.dataset.k];return x&&x.r&&x.r.gestores?x.r.gestores[+el.dataset.i]:null};
 async function marcaGestor(el){
-  const g=gestItem(el),dia=el.dataset.k.split('|')[1],def=CLIENT_DEFS.find(c=>c.id===S.client);if(!g||!def)return;el.disabled=true;
-  try{await srv('/api/v1/clientes/'+def.srvId+'/mensagens/gestor/enviada','PUT',{dia,telefone:g.telefone});g.enviada=new Date().toISOString();toast('Resumo marcado como enviado a '+(g.nome||'o gestor')+'.')}
+  const g=gestItem(el),[,dia,periodo='diario']=el.dataset.k.split('|'),def=CLIENT_DEFS.find(c=>c.id===S.client);if(!g||!def)return;el.disabled=true;
+  try{await srv('/api/v1/clientes/'+def.srvId+'/mensagens/gestor/enviada','PUT',{dia,periodo,telefone:g.telefone});g.enviada=new Date().toISOString();toast('Resumo marcado como enviado a '+(g.nome||'o gestor')+'.')}
   catch(e){toast(e.message)}
   go();
 }
 /* ---------- TELA · Gestores da frota: cadastro do telefone e escolha do que cada gestor recebe no resumo ---------- */
 let SECG=null;
 const recarregaGest=()=>{if(CUR_ROUTE==='gestores')softRender()};
+const FREQ_G=[['diario','Diário','todo dia, resumo de ontem'],['semanal','Semanal','toda segunda, resumo da semana anterior'],['mensal','Mensal','dia 1º, resumo do mês anterior']];
 const GRUPOS_G=[['visao','Números da frota'],['indicadores','Indicadores'],['analise','Análise']];
 function gestoresDe(C){
   const cid=C.rcid||C.cid;
@@ -188,7 +189,7 @@ function gestoresDe(C){
   return[GESTS[cid],SECG];
 }
 function vGestores(C){
-  const head=pageH('Gestores da frota',`${esc(C.def.name)} · quem recebe pelo WhatsApp o resumo diário da frota, e o que cada um recebe`);
+  const head=pageH('Gestores da frota',`${esc(C.def.name)} · quem recebe pelo WhatsApp o resumo da frota (diário, semanal ou mensal) e o que cada um recebe`);
   if(!REAL.on)return head+'<div class="card rise"><div class="empty"><b>Gestores só na plataforma</b>Abra o painel pelo servidor (/painel) para cadastrar.</div></div>';
   const pode=podeEditarContrato();
   if(!pode)return head+'<div class="card rise"><div class="empty"><b>Só CS e administrador</b>O cadastro dos gestores fica com quem pode editar o cliente.</div></div>';
@@ -198,28 +199,33 @@ function vGestores(C){
   const secs=sx.lista,rot=Object.fromEntries(secs.map(s=>[s.chave,s.rotulo]));
   const gEd=S.u.gEdit?x.lista.find(g=>g.telefone===S.u.gEdit):null;
   const marcada=s=>gEd?(gEd.secoes||[]).includes(s.chave):true;
+  const freqDe=g=>(g&&g.frequencias&&g.frequencias.length)?g.frequencias:['diario'];
+  const freqs=FREQ_G.map(([v,t,d])=>`<label class="sm" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" name="gest-freq" value="${v}"${freqDe(gEd).includes(v)?' checked':''}> <b>${t}</b> <span class="xs muted">${d}</span></label>`).join('');
   /* formulário: telefone, nome e as partes da mensagem; editar não troca o telefone (é a chave: para outro número, remova e cadastre de novo) */
   const grupos=GRUPOS_G.map(([g,t])=>{const l=secs.filter(s=>s.grupo===g);if(!l.length)return'';
     return`<div><div class="tag">${t}</div>${l.map(s=>`<label class="sm" style="display:flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer"><input type="checkbox" name="gest-sec" value="${esc(s.chave)}"${marcada(s)?' checked':''}> ${esc(s.rotulo)}</label>`).join('')}</div>`}).join('');
-  const form=`<div class="card rise sec">${cardH(gEd?'Editar '+esc(gEd.nome||'gestor'):'Adicionar gestor','Telefone do gestor e o que ele vai receber todo dia. A mensagem é diferente da dos condutores: é o resumo da frota inteira.')}
+  const form=`<div class="card rise sec">${cardH(gEd?'Editar '+esc(gEd.nome||'gestor'):'Adicionar gestor','Telefone do gestor, quando e o que ele vai receber. A mensagem é diferente da dos condutores: é o resumo da frota inteira.')}
     <div class="row" style="gap:8px;flex-wrap:wrap"><input class="inp" id="gest-nome" placeholder="Nome do gestor" maxlength="80" value="${esc(gEd?gEd.nome:'')}" style="max-width:260px;height:36px" aria-label="Nome do gestor">
     <input class="inp" id="gest-tel" type="tel" placeholder="Telefone (DDD + número)" value="${esc(gEd?gEd.telefone:'')}"${gEd?' readonly title="Para trocar o número, remova o gestor e cadastre de novo"':''} style="max-width:240px;height:36px" aria-label="Telefone do gestor"></div>
+    <div class="xs muted" style="margin:14px 0 6px">Quando ele recebe (pode marcar mais de um):</div>
+    <div class="row" style="gap:18px;flex-wrap:wrap">${freqs}</div>
     <div class="xs muted" style="margin:14px 0 2px">O que ele recebe:</div>
     <div class="grid g3" style="gap:16px">${grupos}</div>
     <div class="row" style="gap:8px;margin-top:16px;flex-wrap:wrap"><button class="btn sm primary" data-act="gest-add">${ico('check',14)} ${gEd?'Salvar alterações':'Adicionar gestor'}</button>
     <button class="btn sm ghost" data-act="gest-sel" data-v="1">Marcar tudo</button><button class="btn sm ghost" data-act="gest-sel" data-v="0">Desmarcar tudo</button>${gEd?'<button class="btn sm ghost" data-act="gest-cancel">Cancelar</button>':''}</div></div>`;
-  /* lista: cada gestor com o que recebe e a prévia da mensagem de ontem */
-  const dia=dIso(T0-1),[,xd]=gestDe(C,dia);
-  const previa=g=>{if(xd.busy)return'<div class="xs muted">Carregando a prévia…</div>';if(xd.err)return`<div class="xs muted">${esc(xd.err)}</div>`;
+  /* lista: cada gestor com o que recebe e a prévia de cada resumo dele (diário de ontem, última semana, último mês) */
+  const dia=dIso(T0-1),NOMEF=Object.fromEntries(FREQ_G.map(([v,t])=>[v,t]));
+  const previa=(g,tipo)=>{const [,xd]=gestDe(C,dia,tipo);if(xd.busy)return'<div class="xs muted">Carregando a prévia…</div>';if(xd.err)return`<div class="xs muted">${esc(xd.err)}</div>`;
     const e=((xd.r||{}).gestores||[]).find(y=>y.telefone===g.telefone);return e?`<div class="bubble" style="white-space:pre-wrap;margin-top:8px">${esc(e.texto)}</div>`:'<div class="xs muted">Sem prévia para este gestor.</div>'};
   const total=secs.length;
   const cards=x.lista.map((g,i)=>{const s=g.secoes||[];const tudo=s.length>=total;
     return`<div class="msgcard rise"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:8px"><div><b>${esc(g.nome||'Gestor')}</b> <span class="xs muted">${esc(g.telefone)}</span></div>
       <span class="badge ${tudo?'ok':'n'}">${tudo?'RECEBE TUDO':s.length+' DE '+total+' PARTES'}</span></div>
       ${tudo?'':`<div class="xs muted" style="margin-top:6px">${s.map(k=>esc(rot[k]||k)).join(' · ')}</div>`}
-      <details style="margin-top:8px"><summary class="sm" style="cursor:pointer">Ver a mensagem de ${fmt.dm(dia)}</summary>${previa(g)}</details>
+      <div class="row" style="gap:6px;margin-top:6px">${freqDe(g).map(f=>`<span class="badge ok">${NOMEF[f].toUpperCase()}</span>`).join('')}</div>
+      ${freqDe(g).map(f=>`<details style="margin-top:8px"><summary class="sm" style="cursor:pointer">Ver o resumo ${f==='diario'?'de '+fmt.dm(dia):f==='semanal'?'semanal':'mensal'}</summary>${previa(g,f)}</details>`).join('')}
       <div class="row" style="margin-top:10px;gap:6px"><button class="btn sm ghost" data-act="gest-edit" data-i="${i}">${ico('edit',14)} Editar</button><a class="btn sm ghost" href="${waUrl(g.telefone,'')}" target="_blank" rel="noopener">${ico('msg',14)} Conferir</a><button class="btn sm ghost" data-act="gest-del" data-i="${i}">Remover</button></div></div>`}).join('');
-  const lista=`<div class="card rise sec">${cardH('Gestores cadastrados',x.lista.length?`${x.lista.length} gestor${x.lista.length===1?'':'es'} · o robô manda às 08:00, junto com as mensagens dos condutores`:'Nenhum gestor cadastrado ainda')}
+  const lista=`<div class="card rise sec">${cardH('Gestores cadastrados',x.lista.length?`${x.lista.length} gestor${x.lista.length===1?'':'es'} · o robô manda às 08:00: diário todo dia, semanal na segunda, mensal no dia 1º`:'Nenhum gestor cadastrado ainda')}
     ${x.lista.length?`<div class="grid g2">${cards}</div>`:'<div class="empty"><b>Nenhum gestor</b>Cadastre acima quem deve receber o resumo da frota.</div>'}</div>`;
   return head+form+lista;
 }
@@ -227,8 +233,10 @@ async function salvaGestor(el){
   const cid=S.client,def=CLIENT_DEFS.find(c=>c.id===cid),n=$('#gest-nome'),t=$('#gest-tel');if(!def||!t||!t.value.trim()){toast('Informe o telefone do gestor.');return}
   const secoes=[...document.querySelectorAll('input[name="gest-sec"]:checked')].map(i=>i.value);
   if(!secoes.length){toast('Escolha ao menos uma parte para o gestor receber.');return}
+  const frequencias=[...document.querySelectorAll('input[name="gest-freq"]:checked')].map(i=>i.value);
+  if(!frequencias.length){toast('Escolha quando o gestor recebe: diário, semanal ou mensal.');return}
   el.disabled=true;
-  try{const r=await srv('/api/v1/clientes/'+def.srvId+'/gestores','PUT',{nome:n?n.value.trim():'',telefone:t.value,secoes});toast('Gestor '+((r&&r.nome)||'')+' salvo.');S.u.gEdit=null;delete GESTS[cid];for(const key in GESTD)if(key.startsWith(cid+'|'))delete GESTD[key]}
+  try{const r=await srv('/api/v1/clientes/'+def.srvId+'/gestores','PUT',{nome:n?n.value.trim():'',telefone:t.value,secoes,frequencias});toast('Gestor '+((r&&r.nome)||'')+' salvo.');S.u.gEdit=null;delete GESTS[cid];for(const key in GESTD)if(key.startsWith(cid+'|'))delete GESTD[key]}
   catch(e){toast(e.message);el.disabled=false;return}
   go();
 }

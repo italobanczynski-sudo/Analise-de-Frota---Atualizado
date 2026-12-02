@@ -119,6 +119,16 @@ contem "partes na ordem da mensagem" '"secoes":\["nota","atencao"\]'
 confere "gestor com parte desconhecida" 400 "$(req admin PUT /api/v1/clientes/$ID_CLI/gestores '{"telefone":"11988881111","secoes":["xyz"]}')"
 confere "lista gestores com as partes" 200 "$(req admin GET /api/v1/clientes/$ID_CLI/gestores)"
 contem "partes gravadas" '"secoes":\["nota","atencao"\]'
+contem "sem frequência escolhida recebe o diário" '"frequencias":\["diario"\]'
+confere "gestor semanal e mensal" 200 "$(req admin PUT /api/v1/clientes/$ID_CLI/gestores '{"nome":"Gestor Partes","telefone":"11988881111","frequencias":["mensal","semanal"]}')"
+contem "frequências na ordem" '"frequencias":\["semanal","mensal"\]'
+confere "gestor com frequência desconhecida" 400 "$(req admin PUT /api/v1/clientes/$ID_CLI/gestores '{"telefone":"11988881111","frequencias":["anual"]}')"
+confere "resumo semanal do gestor" 200 "$(req admin GET "/api/v1/clientes/$ID_CLI/mensagens/gestor?dia=2026-10-07&periodo=semanal")"
+contem "semanal só com o gestor semanal" '"nome":"Gestor Partes"'
+confere "resumo mensal do gestor" 200 "$(req admin GET "/api/v1/clientes/$ID_CLI/mensagens/gestor?dia=2026-10-07&periodo=mensal")"
+contem "mensal fecha o mês anterior" 'setembro de 2026'
+confere "marca resumo semanal enviado" 200 "$(req admin PUT /api/v1/clientes/$ID_CLI/mensagens/gestor/enviada '{"dia":"2026-10-07","periodo":"semanal","telefone":"11988881111"}')"
+confere "resumo com período desconhecido" 400 "$(req admin GET "/api/v1/clientes/$ID_CLI/mensagens/gestor?dia=2026-10-07&periodo=anual")"
 confere "apaga gestor com partes" 200 "$(req admin DELETE "/api/v1/clientes/$ID_CLI/gestores?telefone=11988881111")"
 confere "gestor sem telefone" 400 "$(req admin PUT /api/v1/clientes/$ID_CLI/gestores '{"nome":"Gestor E2E"}')"
 confere "lista gestores" 200 "$(req admin GET /api/v1/clientes/$ID_CLI/gestores)"

@@ -98,18 +98,21 @@ function varredura(rotas, longo) {
     // tela Gestores: lista com o que cada um recebe; editar carrega as partes marcadas; salvar manda as partes
     var t = (document.getElementById('view') || {}).innerText || '';
     var marcadas = document.querySelectorAll('input[name="gest-sec"]:checked').length;
-    rel.push({ r: 'gestores · lista e cadastro', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Gestores da frota/.test(t) || !/Gestor Teste/.test(t) || !/2 DE 13 PARTES/.test(t) || !/RECEBE TUDO/.test(t) || marcadas !== 13 });
+    var freqNovo = [].map.call(document.querySelectorAll('input[name="gest-freq"]:checked'), function (i) { return i.value; }).join(',');
+    rel.push({ r: 'gestores · lista e cadastro', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Gestores da frota/.test(t) || !/Gestor Teste/.test(t) || !/2 DE 13 PARTES/.test(t) || !/RECEBE TUDO/.test(t) || marcadas !== 13 || !/MENSAL/.test(t) || !/Ver o resumo mensal/.test(t) || freqNovo !== 'diario' });
     var e = document.querySelector('[data-act=gest-edit]'); if (e) e.click(); else erros.push('HARNESS sem botão Editar gestor');
   }, function () {}, function () {
     var t = (document.getElementById('view') || {}).innerText || '';
     var marcadas = [].map.call(document.querySelectorAll('input[name="gest-sec"]:checked'), function (i) { return i.value; }).join(',');
-    rel.push({ r: 'gestores · editar', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Editar Gestor Teste/.test(t) || marcadas !== 'nota,atencao' });
+    var freq = [].map.call(document.querySelectorAll('input[name="gest-freq"]:checked'), function (i) { return i.value; }).join(',');
+    rel.push({ r: 'gestores · editar', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Editar Gestor Teste/.test(t) || marcadas !== 'nota,atencao' || freq !== 'diario,mensal' });
+    var se = document.querySelector('input[name="gest-freq"][value="semanal"]'); if (se) se.checked = true;
     var at = document.querySelector('input[name="gest-sec"][value="atencao"]'); if (at) at.checked = false;
     var b = document.querySelector('[data-act=gest-add]'); if (b) b.click(); else erros.push('HARNESS sem botão Salvar gestor');
   }, function () {}, function () {}, function () {
     // o servidor de teste guarda as partes salvas: tirar "atencao" deixa o gestor com 1 de 13
     var t = (document.getElementById('view') || {}).innerText || '';
-    rel.push({ r: 'gestores · salvar', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: /Editar Gestor Teste/.test(t) || !/1 DE 13 PARTES/.test(t) });
+    rel.push({ r: 'gestores · salvar', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: /Editar Gestor Teste/.test(t) || !/1 DE 13 PARTES/.test(t) || !/SEMANAL/.test(t) });
     location.hash = '#/motoristas?aba=telefones';
   }, function () {}, function () {}, function () {
     // importar planilha: cabeçalho, um condutor da plataforma (troca o número) e um que não existe
@@ -262,7 +265,7 @@ function servidor(html) {
   const SECOES_G = [['nota', 'visao'], ['produtividade', 'visao'], ['condutores', 'visao'], ['kml', 'visao'], ['inicio_faixa_verde', 'indicadores'], ['embalo', 'indicadores'],
     ['motor_ocioso', 'indicadores'], ['excesso_rotacao', 'indicadores'], ['tempo_excesso_velocidade', 'indicadores'], ['piloto_automatico', 'indicadores'], ['pressao_acelerador', 'indicadores'],
     ['resumo', 'analise'], ['atencao', 'analise']].map(([chave, grupo]) => ({ chave, grupo, rotulo: 'Parte ' + chave }));
-  let secoesGestor = ['nota', 'atencao'];
+  let secoesGestor = ['nota', 'atencao'], freqGestor = ['diario', 'mensal'];
   const ok = (res, d) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, dados: d })); };
   return http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -293,9 +296,9 @@ function servidor(html) {
     if (/^\/api\/v1\/clientes\/\d+\/mensagens\/gestor\/enviada$/.test(u.pathname)) return ok(res, { enviada: true });
     if (u.pathname === '/api/v1/mensagens/gestor/secoes') return ok(res, SECOES_G);
     if (/^\/api\/v1\/clientes\/\d+\/gestores$/.test(u.pathname)) {
-      if (req.method === 'GET') return ok(res, [{ nome: 'Gestor Teste', telefone: '5511977776666', secoes: secoesGestor }, { nome: 'Outro Gestor', telefone: '5511977775555', secoes: SECOES_G.map((s) => s.chave) }]);
+      if (req.method === 'GET') return ok(res, [{ nome: 'Gestor Teste', telefone: '5511977776666', secoes: secoesGestor, frequencias: freqGestor }, { nome: 'Outro Gestor', telefone: '5511977775555', secoes: SECOES_G.map((s) => s.chave) }]);
       if (req.method === 'DELETE') return ok(res, { apagado: true });
-      let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { const j = JSON.parse(b); if (j.telefone === '5511977776666') secoesGestor = j.secoes; ok(res, { nome: j.nome, telefone: '5511977774444', secoes: j.secoes }); }); return;
+      let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { const j = JSON.parse(b); if (j.telefone === '5511977776666') { secoesGestor = j.secoes; freqGestor = j.frequencias || ['diario']; } ok(res, { nome: j.nome, telefone: '5511977774444', secoes: j.secoes, frequencias: j.frequencias }); }); return;
     }
     let m = u.pathname.match(/^\/api\/v1\/clientes\/(\d+)\/(ao-vivo|mensagens\/enviadas|condutores)$/);
     if (m) {

@@ -39,14 +39,15 @@ type Service_I interface {
 	Desligados(ctx context.Context, clienteID int64) ([]Desligado_t, error)
 
 	// Gestor monta o compilado da frota no dia para o gestor (cliente = nome que vai no texto) e os gestores com o texto de cada um
-	Gestor(ctx context.Context, clienteID int64, cliente, dia string) (MensagemGestor_t, error)
+	// tipo: diario, semanal ou mensal (vazio = diário); o resumo é do último período completo até o dia
+	Gestor(ctx context.Context, clienteID int64, cliente, dia, tipo string) (MensagemGestor_t, error)
 	// Gestores lista os gestores cadastrados do cliente
 	Gestores(ctx context.Context, clienteID int64) ([]GestorEnvio_t, error)
 	// SalvarGestor cadastra o gestor (o mesmo telefone troca o nome) e devolve o telefone gravado
-	SalvarGestor(ctx context.Context, clienteID int64, nome, telefone string, secoes []string, usuarioID int64) (string, error)
+	SalvarGestor(ctx context.Context, clienteID int64, nome, telefone string, secoes, frequencias []string, usuarioID int64) (string, error)
 	ApagarGestor(ctx context.Context, clienteID int64, telefone string) error
 	// MarcarGestor registra o compilado do dia como enviado ao telefone do gestor
-	MarcarGestor(ctx context.Context, clienteID int64, dia, telefone string, usuarioID int64) error
+	MarcarGestor(ctx context.Context, clienteID int64, dia, tipo, telefone string, usuarioID int64) error
 }
 
 // Deps_t são as dependências; os testes trocam cada uma por um mock

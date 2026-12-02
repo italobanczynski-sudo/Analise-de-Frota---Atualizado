@@ -20,7 +20,8 @@ const QuantosAtencao = 5
 
 // ResumoFrota_t são os números do compilado da frota num dia
 type ResumoFrota_t struct {
-	Dia          string             `json:"dia"`
+	Dia          string             `json:"dia"` // fim do período
+	Periodo      Periodo_t          `json:"periodo"`
 	DiaAnterior  string             `json:"dia_anterior"` // último dia antes em que a frota rodou (vazio = nenhum em DiasComparacao)
 	Km           *float64           `json:"km"`
 	Veiculos     int                `json:"veiculos"` // veículos que rodaram no dia
@@ -70,6 +71,8 @@ type GestorEnvio_t struct {
 	Telefone string  `json:"telefone"`
 	Texto    string  `json:"texto"`
 	Enviada  *string `json:"enviada"` // quando foi marcado (RFC 3339); nil = ainda não
+	// Frequencias: diario, semanal e/ou mensal (sempre ao menos uma)
+	Frequencias []string `json:"frequencias"`
 	// Secoes: o que o gestor recebe (chaves de SecoesGestor), na ordem da mensagem; sempre preenchido
 	Secoes []string `json:"secoes"`
 }
@@ -86,7 +89,7 @@ type Secao_t struct {
 var SecoesGestor = []Secao_t{
 	{"nota", "Nota de premiação", "visao", "⭐ Nota de premiação: "},
 	{"produtividade", "Produtividade (km, veículos, km por veículo)", "visao", "🛣️ Produtividade: "},
-	{"condutores", "Condutores avaliados no dia", "visao", "👥 Condutores avaliados no dia: "},
+	{"condutores", "Condutores avaliados", "visao", "👥 Condutores avaliados {{per}}: "},
 	{"kml", "Média geral da frota (km/l)", "visao", "⛽ Média geral da frota: "},
 	{"inicio_faixa_verde", "Início de Faixa Verde", "indicadores", "🟢 Início de Faixa Verde: "},
 	{"embalo", "Aproveitamento de Embalo", "indicadores", "🚛 Aproveitamento de Embalo: "},
@@ -142,32 +145,40 @@ func GravarSecoes(secoes []string) (string, error) {
 	return strings.Join(l, ","), nil
 }
 
-// MontarFrota monta o compilado do dia. veic são as linhas por veículo do dia e dos DiasComparacao anteriores
-// (diario.Listar); resumos são as análises dos condutores do dia (já sem desligados); premAtual e premAnterior são
-// a premiação do mês do dia e do mês anterior (já sem desligados).
-func MontarFrota(cliente, dia string, veic []diario.Registro_t, resumos []Resumo_t, premAtual, premAnterior []premiacao.Premiacao_t, parcial bool) ResumoFrota_t {
+// MontarFrota monta o compilado do período p (PeriodoGestor). veic são as linhas por veículo do período e do
+// período anterior (diario.Listar de p.AntIni a p.Fim); resumos são as análises dos condutores do período (já sem
+// desligados); premAtual e premAnterior são a premiação do mês do fim do período e do mês anterior (sem desligados).
+// No diário, a comparação é com o último dia em que a frota rodou; no semanal e no mensal, com o período anterior.
+func MontarFrota(cliente string, p Periodo_t, veic []diario.Registro_t, resumos []Resumo_t, premAtual, premAnterior []premiacao.Premiacao_t, parcial bool) ResumoFrota_t {
+	dia := p.Fim
 	hoje, antes := []diario.Registro_t{}, []diario.Registro_t{}
 	anterior := ""
 	for _, r := range veic {
 		if !r.Rodou {
 			continue
 		}
-		if r.Dia == dia {
+		switch {
+		case r.Dia >= p.Ini && r.Dia <= p.Fim:
 			hoje = append(hoje, r)
-		} else if r.Dia < dia && r.Dia > anterior {
+		case p.Tipo == Diario && r.Dia < p.Ini && r.Dia > anterior:
 			anterior = r.Dia
+		case p.Tipo != Diario && r.Dia >= p.AntIni && r.Dia <= p.AntFim:
+			antes = append(antes, r)
+			anterior = p.AntFim
 		}
 	}
-	for _, r := range veic {
-		if r.Rodou && r.Dia == anterior && anterior != "" {
-			antes = append(antes, r)
+	if p.Tipo == Diario {
+		for _, r := range veic {
+			if r.Rodou && r.Dia == anterior && anterior != "" {
+				antes = append(antes, r)
+			}
 		}
 	}
 	placas := map[string]bool{}
 	for _, r := range hoje {
 		placas[r.Placa] = true
 	}
-	f := ResumoFrota_t{Dia: dia, DiaAnterior: anterior, Km: soma(hoje, km), Veiculos: len(placas), Condutores: len(resumos),
+	f := ResumoFrota_t{Dia: dia, Periodo: p, DiaAnterior: anterior, Km: soma(hoje, km), Veiculos: len(placas), Condutores: len(resumos),
 		Kml: agregar(hoje, kml), Nota: mediaNotas(premAtual), NotaAnterior: mediaNotas(premAnterior), Indicadores: []IndicadorFrota_t{}}
 	if f.Km != nil && f.Veiculos > 0 {
 		x := *f.Km / float64(f.Veiculos)
@@ -181,21 +192,22 @@ func MontarFrota(cliente, dia string, veic []diario.Registro_t, resumos []Resumo
 	for _, c := range comps[1:] {
 		f.Indicadores = append(f.Indicadores, IndicadorFrota_t{Chave: c.ind.chave, Rotulo: c.ind.rotulo, Valor: c.hoje, Anterior: c.media, Sentido: c.sentido()})
 	}
-	p := piorIndicador(comps[1:])
-	if p != nil {
-		f.Foco, f.FocoRotulo = p.ind.chave, p.ind.rotulo
+	pior := piorIndicador(comps[1:])
+	if pior != nil {
+		f.Foco, f.FocoRotulo = pior.ind.chave, pior.ind.rotulo
 	}
 	f.Atencao = condutoresAtencao(resumos, QuantosAtencao)
 
 	t := map[string]string{
 		"cliente":       strings.TrimSpace(cliente),
-		"dia":           dataBR(dia),
-		"comparado":     comparadoCom(anterior),
+		"titulo":        p.titulo(strings.TrimSpace(cliente)),
+		"comparado":     p.comparado(anterior),
+		"per":           p.noPeriodo(),
 		"nota":          textoNotaFrota(f.Nota, f.NotaAnterior, dia[:7], parcial),
 		"produtividade": textoProdutividade(f),
 		"condutores":    fmt.Sprint(f.Condutores),
-		"evolucao":      evolucaoFrota(f, anterior),
-		"foco":          focoFrota(p, anterior),
+		"evolucao":      evolucaoFrota(f, p, anterior),
+		"foco":          focoFrota(pior, p, anterior),
 		"atencao":       textoAtencao(f.Atencao),
 	}
 	for _, c := range comps {
@@ -209,7 +221,7 @@ func MontarFrota(cliente, dia string, veic []diario.Registro_t, resumos []Resumo
 // blocos separados por linha em branco; nome vazio = sem o nome do gestor na saudação
 func (f ResumoFrota_t) TextoGestor(nome string, secoes []string) string {
 	if f.Veiculos == 0 {
-		return fmt.Sprintf("Bom dia%s! Em %s nenhum veículo da frota %s rodou, então não há resumo da frota para este dia.", saudacao(nome), dataBR(f.Dia), f.textos["cliente"])
+		return fmt.Sprintf("Bom dia%s! Em %s nenhum veículo da frota %s rodou, então não há resumo da frota para este período.", saudacao(nome), f.Periodo.Rotulo, f.textos["cliente"])
 	}
 	quer := map[string]bool{}
 	for _, s := range LerSecoes(strings.Join(secoes, ",")) {
@@ -220,14 +232,14 @@ func (f ResumoFrota_t) TextoGestor(nome string, secoes []string) string {
 		if !quer[s.Chave] || s.linha == "" {
 			continue
 		}
-		l := s.linha + f.textos[s.Chave]
+		l := strings.ReplaceAll(s.linha, "{{per}}", f.textos["per"]) + f.textos[s.Chave]
 		if s.Grupo == "indicadores" {
 			inds = append(inds, l)
 		} else {
 			visao = append(visao, l)
 		}
 	}
-	blocos := []string{"Bom dia" + saudacao(nome) + "! Aqui está o resumo da frota " + f.textos["cliente"] + " de " + f.textos["dia"] + f.textos["comparado"] + ":"}
+	blocos := []string{"Bom dia" + saudacao(nome) + "! Aqui está o " + f.textos["titulo"] + f.textos["comparado"] + ":"}
 	if len(visao) > 0 {
 		blocos = append(blocos, strings.Join(visao, "\n"))
 	}
@@ -284,12 +296,12 @@ func textoProdutividade(f ResumoFrota_t) string {
 	return t
 }
 
-func evolucaoFrota(f ResumoFrota_t, anterior string) string {
+func evolucaoFrota(f ResumoFrota_t, p Periodo_t, anterior string) string {
 	if anterior == "" {
-		return "Ainda não há um dia anterior da frota para comparar."
+		return "Ainda não há " + p.umAnterior() + " da frota para comparar."
 	}
 	if f.Comparados == 0 {
-		return "Neste dia não houve indicadores registrados para comparar com o dia " + dataBR(anterior) + "."
+		return "Não houve indicadores registrados para comparar com o período anterior."
 	}
 	t := fmt.Sprintf("A frota melhorou em %d dos %d indicadores", f.Melhorou, f.Comparados)
 	if f.Piorou > 0 {
@@ -298,14 +310,14 @@ func evolucaoFrota(f ResumoFrota_t, anterior string) string {
 	return t + "."
 }
 
-func focoFrota(p *comparacao_t, anterior string) string {
+func focoFrota(c *comparacao_t, p Periodo_t, anterior string) string {
 	if anterior == "" {
-		return "a partir do próximo dia o resumo aponta o indicador que mais piorou."
+		return "a partir do próximo resumo ele aponta o indicador que mais piorou."
 	}
-	if p == nil {
-		return "nenhum indicador da frota piorou mais de " + num(pioraMinima, 0) + " pts em relação ao dia " + dataBR(anterior) + "."
+	if c == nil {
+		return "nenhum indicador da frota piorou mais de " + num(pioraMinima, 0) + " pts em relação ao período anterior."
 	}
-	return fmt.Sprintf("%s ficou em %s%% (no dia %s: %s%%).", p.ind.rotulo, num(*p.hoje, 1), dataBR(anterior), num(*p.media, 1))
+	return fmt.Sprintf("%s ficou em %s%% (%s: %s%%).", c.ind.rotulo, num(*c.hoje, 1), p.refAnterior(anterior), num(*c.media, 1))
 }
 
 // condutoresAtencao: os que rodaram no dia, da menor nota do mês para a maior; sem nota vão depois, os que mais

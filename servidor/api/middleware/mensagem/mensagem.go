@@ -17,6 +17,8 @@ type Mensagem_t struct {
 	UsuarioID int64
 	Dia       string // AAAA-MM-DD; vazio = ontem
 	Motorista string
+	// Periodo do resumo do gestor: diario, semanal ou mensal (vazio = diário)
+	Periodo string
 	// VerTelefone: quem só lê (leitor) não recebe o telefone dos motoristas
 	VerTelefone bool
 }

@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pendentes, telefonesRepetidos, dadosProntos, ontemBR, mascarar, pausaAleatoria, destinatariosComunicado, gestoresPendentes } from './regras.mjs';
+import { pendentes, telefonesRepetidos, dadosProntos, ontemBR, mascarar, pausaAleatoria, destinatariosComunicado, gestoresPendentes, frequenciasDosGestores } from './regras.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const MODO = process.argv[2] || 'enviar';
@@ -174,34 +174,45 @@ async function enviarDoCliente(wa, c, dia, conta) {
   }
 }
 
-// Compilado do gestor: o resumo da frota do cliente no dia (nota de premiação, produtividade, condutores avaliados,
-// média da frota, indicadores e os 5 condutores que mais precisam de atenção) para cada gestor cadastrado em
-// Configurações › Gestores da frota. Diferente da análise dos motoristas; marcado na plataforma para não repetir.
+// Compilado do gestor: o resumo da frota do cliente (nota de premiação, produtividade, condutores avaliados,
+// média da frota, indicadores e os 5 condutores que mais precisam de atenção) para cada gestor cadastrado na tela
+// Gestores, em cada frequência que ele escolheu: diário (ontem), semanal (última semana completa, sai na segunda) e
+// mensal (último mês completo, sai no dia 1º). Diferente da análise dos motoristas; marcado por período, não repete.
 async function enviarGestores(wa, c, dia, conta, soNome = '') {
+  let tipos = ['diario'];
+  try { tipos = frequenciasDosGestores(await chamar('GET', `/api/v1/clientes/${encodeURIComponent(c.id)}/gestores`)); }
+  catch (e) { log(`${c.nome}: lista de gestores indisponível (${e.message}); vai só o diário`); }
+  for (const tipo of tipos) await enviarGestoresPeriodo(wa, c, dia, conta, soNome, tipo);
+}
+
+const NOME_TIPO = { diario: 'resumo do dia', semanal: 'resumo semanal', mensal: 'resumo mensal' };
+async function enviarGestoresPeriodo(wa, c, dia, conta, soNome, tipo) {
   let compilado;
   try {
-    compilado = await chamar('GET', `/api/v1/clientes/${encodeURIComponent(c.id)}/mensagens/gestor?dia=${dia}`);
+    compilado = await chamar('GET', `/api/v1/clientes/${encodeURIComponent(c.id)}/mensagens/gestor?dia=${dia}&periodo=${tipo}`);
   } catch (e) {
-    log(`${c.nome}: compilado do gestor indisponível (${e.message})`);
+    log(`${c.nome}: ${NOME_TIPO[tipo] || tipo} do gestor indisponível (${e.message})`);
     return;
   }
+  const rotulo = (compilado.periodo && compilado.periodo.rotulo) || dia;
   const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
   const fila = gestoresPendentes(compilado).filter((g) => !soNome || semAcento(g.nome).includes(semAcento(soNome)));
-  if (!(compilado.gestores || []).length) { if (soNome) log(`${c.nome}: nenhum gestor cadastrado (tela Gestores)`); return; }
+  if (!(compilado.gestores || []).length) { if (soNome && tipo === 'diario') log(`${c.nome}: nenhum gestor no ${NOME_TIPO[tipo]} (tela Gestores)`); return; }
   if (soNome && !fila.length) {
     const ja = (compilado.gestores || []).filter((g) => semAcento(g.nome).includes(semAcento(soNome)) && g.enviada);
-    log(ja.length ? `${c.nome}: o resumo de ${dia} já foi enviado a ${ja.map((g) => g.nome).join(', ')}` : `${c.nome}: nenhum gestor com o nome "${soNome}" (cadastrados: ${(compilado.gestores || []).map((g) => g.nome || 'sem nome').join(', ')})`);
+    if (ja.length) log(`${c.nome}: o ${NOME_TIPO[tipo]} de ${rotulo} já foi enviado a ${ja.map((g) => g.nome).join(', ')}`);
     return;
   }
-  if (!(compilado.veiculos > 0)) { log(`${c.nome}: nenhum veículo rodou em ${dia}; sem compilado para o gestor`); return; }
-  log(`${c.nome}: compilado da frota para ${fila.length} gestor(es)`);
+  if (!fila.length) return;
+  if (!(compilado.veiculos > 0)) { log(`${c.nome}: nenhum veículo rodou em ${rotulo}; sem ${NOME_TIPO[tipo]} para o gestor`); return; }
+  log(`${c.nome}: ${NOME_TIPO[tipo]} (${rotulo}) para ${fila.length} gestor(es)`);
   for (const g of fila) {
     const quem = `gestor${g.nome ? ' ' + g.nome : ''} (${mascarar(g.telefone)})`;
     if (conta.n >= CFG.maxPorDia) {
       conta.pendentes.push({ cliente: c.nome, motorista: 'gestor ' + (g.nome || ''), motivo: 'limite de mensagens do dia' });
       continue;
     }
-    if (MODO.startsWith('teste')) { log(`  [teste] mandaria o compilado para ${quem}`); continue; }
+    if (MODO.startsWith('teste')) { log(`  [teste] mandaria o ${NOME_TIPO[tipo]} para ${quem}`); continue; }
     try {
       const id = await wa.getNumberId(g.telefone);
       if (!id) {
@@ -210,10 +221,10 @@ async function enviarGestores(wa, c, dia, conta, soNome = '') {
         continue;
       }
       await wa.sendMessage(id._serialized, g.texto || compilado.texto);
-      await chamar('PUT', `/api/v1/clientes/${encodeURIComponent(c.id)}/mensagens/gestor/enviada`, { dia, telefone: g.telefone });
+      await chamar('PUT', `/api/v1/clientes/${encodeURIComponent(c.id)}/mensagens/gestor/enviada`, { dia, periodo: tipo, telefone: g.telefone });
       conta.n++;
       conta.enviadas.push({ cliente: c.nome, motorista: 'gestor ' + (g.nome || '') });
-      log(`  compilado enviado para ${quem}`);
+      log(`  ${NOME_TIPO[tipo]} enviado para ${quem}`);
     } catch (e) {
       log(`  ERRO com ${quem}: ${e.message}`);
       conta.erros.push({ cliente: c.nome, motorista: 'gestor ' + (g.nome || ''), motivo: String(e.message || e).slice(0, 200) });

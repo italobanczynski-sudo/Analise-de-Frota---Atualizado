@@ -14,7 +14,7 @@ func (m Mensagem_t) Gestor(ctx context.Context) *middleware.Response_t {
 	if err != nil {
 		return middleware.RetErro(err)
 	}
-	r, err := modmensagem.NewMensagem().Gestor(ctx, m.ClienteID, c.Nome, m.dia())
+	r, err := modmensagem.NewMensagem().Gestor(ctx, m.ClienteID, c.Nome, m.dia(), m.Periodo)
 	if err != nil {
 		return middleware.RetErro(err)
 	}
@@ -38,17 +38,18 @@ func (m Mensagem_t) Gestores(ctx context.Context) *middleware.Response_t {
 	return middleware.RetOkData(r)
 }
 
-// SalvarGestor cadastra o gestor do cliente com o que ele recebe (secoes vazio = tudo)
-func (m Mensagem_t) SalvarGestor(ctx context.Context, nome, telefone string, secoes []string) *middleware.Response_t {
+// SalvarGestor cadastra o gestor do cliente com o que ele recebe (secoes vazio = tudo) e quando (frequencias vazio = diário)
+func (m Mensagem_t) SalvarGestor(ctx context.Context, nome, telefone string, secoes, frequencias []string) *middleware.Response_t {
 	if _, err := modcliente.NewCliente().Buscar(ctx, m.ClienteID); err != nil {
 		return middleware.RetErro(err)
 	}
-	n, err := modmensagem.NewMensagem().SalvarGestor(ctx, m.ClienteID, nome, telefone, secoes, m.UsuarioID)
+	n, err := modmensagem.NewMensagem().SalvarGestor(ctx, m.ClienteID, nome, telefone, secoes, frequencias, m.UsuarioID)
 	if err != nil {
 		return middleware.RetErro(err)
 	}
 	gravadas, _ := modmensagem.GravarSecoes(secoes)
-	return middleware.RetOkData(map[string]any{"nome": nome, "telefone": n, "secoes": modmensagem.LerSecoes(gravadas)})
+	freq, _ := modmensagem.GravarFrequencias(frequencias)
+	return middleware.RetOkData(map[string]any{"nome": nome, "telefone": n, "secoes": modmensagem.LerSecoes(gravadas), "frequencias": modmensagem.LerFrequencias(freq)})
 }
 
 // SecoesGestor devolve as partes do resumo do gestor que podem ser escolhidas
@@ -72,7 +73,7 @@ func (m Mensagem_t) MarcarGestor(ctx context.Context, telefone string) *middlewa
 	if _, err := modcliente.NewCliente().Buscar(ctx, m.ClienteID); err != nil {
 		return middleware.RetErro(err)
 	}
-	if err := modmensagem.NewMensagem().MarcarGestor(ctx, m.ClienteID, m.dia(), telefone, m.UsuarioID); err != nil {
+	if err := modmensagem.NewMensagem().MarcarGestor(ctx, m.ClienteID, m.dia(), m.Periodo, telefone, m.UsuarioID); err != nil {
 		return middleware.RetErro(err)
 	}
 	return middleware.RetOkData(map[string]any{"dia": m.dia(), "enviada": true})

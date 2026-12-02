@@ -55,3 +55,11 @@ test('compilado do gestor: só se a frota rodou, gestor com telefone, não envia
   assert.deepEqual(gestoresPendentes({ veiculos: 0, gestores }), []);
   assert.deepEqual(gestoresPendentes(null), []);
 });
+
+test('frequências do resumo do gestor que o cliente precisa', async () => {
+  const { frequenciasDosGestores } = await import('./regras.mjs');
+  assert.deepEqual(frequenciasDosGestores([{ frequencias: ['mensal'] }, { frequencias: ['diario', 'mensal'] }]), ['diario', 'mensal']);
+  assert.deepEqual(frequenciasDosGestores([{ nome: 'sem campo' }]), ['diario']);
+  assert.deepEqual(frequenciasDosGestores([]), []);
+  assert.deepEqual(frequenciasDosGestores(null), []);
+});

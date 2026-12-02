@@ -26,7 +26,8 @@ Todo dia às 08:00 manda a análise de ontem (Mensagens do dia) a cada motorista
 Depois das mensagens dos condutores de cada cliente, o robô manda ao **gestor da frota** uma mensagem diferente: o resumo da frota inteira no dia (nota de premiação, produtividade, condutores avaliados, média geral da frota, indicadores e os 5 condutores que mais precisam de atenção).
 
 - Cadastre o gestor no painel na tela **Gestores** (menu lateral; pode haver mais de um por cliente) e marque o que ele recebe: nota, produtividade, condutores, média, cada indicador, evolução e os 5 condutores que mais precisam de atenção.
-- Cada gestor recebe uma vez por dia; o envio fica marcado na plataforma, então rodar de novo não repete.
+- Marque também **quando** ele recebe (pode ser mais de um): **diário** (todo dia, resumo de ontem — o padrão), **semanal** (toda segunda, a semana anterior de segunda a domingo, comparada com a semana antes dela) e **mensal** (dia 1º, o mês anterior comparado com o mês antes dele).
+- Cada resumo vai uma vez por período; o envio fica marcado na plataforma, então rodar de novo não repete.
 - Se nenhum veículo rodou no dia, o gestor não recebe nada. `npm run teste` mostra a quais gestores mandaria.
 - O texto pode ser conferido e mandado à mão em **Motoristas › Mensagens › Resumo do gestor**.
 - Para mandar agora o resumo de ontem só aos gestores de um cliente (ou a um gestor pelo nome), fora das 08:00:

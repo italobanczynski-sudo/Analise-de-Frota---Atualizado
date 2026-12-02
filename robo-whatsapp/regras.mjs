@@ -43,6 +43,14 @@ export function gestoresPendentes(compilado) {
   });
 }
 
+// Frequências do resumo que algum gestor do cliente recebe, na ordem diario, semanal, mensal (sem gestor: nenhuma;
+// gestor sem o campo, de servidor antigo: diário)
+export function frequenciasDosGestores(gestores) {
+  const tem = new Set();
+  (gestores || []).forEach((g) => (g.frequencias && g.frequencias.length ? g.frequencias : ['diario']).forEach((f) => tem.add(f)));
+  return ['diario', 'semanal', 'mensal'].filter((f) => tem.has(f));
+}
+
 // Comunicado (imagem para todos os condutores de um cliente): quem recebe. Só quem tem telefone, não foi desligado
 // e ainda não recebeu este comunicado (ja = nomes já enviados); o mesmo número em dois condutores vai uma vez só.
 export function destinatariosComunicado(condutores, ja = new Set()) {

@@ -64,7 +64,7 @@ func TestMontarFrotaJuntaAFrotaEComparaComODiaAnterior(t *testing.T) {
 	require.Equal(t, "motor_ocioso", fr.Foco)
 	require.Equal(t, "BRUNO", fr.Atencao[0].Motorista) // menor nota primeiro
 
-	txt := fr.TextoGestor("ROBERTO ALVES")
+	txt := fr.TextoGestor("ROBERTO ALVES", nil)
 	for _, trecho := range []string{
 		"Bom dia, Roberto! Aqui está o resumo da frota Caju de 26/10 (comparado com 24/10):",
 		"⭐ Nota de premiação: 60,0 em outubro (parcial) ✅ subiu 10,0 pontos em relação a setembro",
@@ -81,7 +81,7 @@ func TestMontarFrotaJuntaAFrotaEComparaComODiaAnterior(t *testing.T) {
 		require.Contains(t, txt, trecho)
 	}
 	require.NotContains(t, txt, "{{")
-	require.True(t, strings.HasPrefix(fr.TextoGestor(""), "Bom dia! Aqui está"))
+	require.True(t, strings.HasPrefix(fr.TextoGestor("", nil), "Bom dia! Aqui está"))
 }
 
 func TestAtencaoSoCincoMenorNotaPrimeiroSemNotaDepois(t *testing.T) {
@@ -96,14 +96,14 @@ func TestAtencaoSoCincoMenorNotaPrimeiroSemNotaDepois(t *testing.T) {
 		nomes = append(nomes, a.Motorista)
 	}
 	require.Equal(t, []string{"B", "F", "D", "E", "C"}, nomes)
-	require.Contains(t, fr.TextoGestor(""), "Nota de premiação: ainda não calculada")
-	require.Contains(t, fr.TextoGestor(""), "Ainda não há um dia anterior da frota para comparar.")
+	require.Contains(t, fr.TextoGestor("", nil), "Nota de premiação: ainda não calculada")
+	require.Contains(t, fr.TextoGestor("", nil), "Ainda não há um dia anterior da frota para comparar.")
 }
 
 func TestFrotaSemVeiculoNoDia(t *testing.T) {
 	fr := mensagem.MontarFrota("Caju", "2026-10-26", nil, nil, nil, nil, false)
 	require.Equal(t, 0, fr.Veiculos)
-	require.Equal(t, "Bom dia! Em 26/10 nenhum veículo da frota Caju rodou, então não há resumo da frota para este dia.", fr.TextoGestor(""))
+	require.Equal(t, "Bom dia! Em 26/10 nenhum veículo da frota Caju rodou, então não há resumo da frota para este dia.", fr.TextoGestor("", nil))
 }
 
 func TestGestorTiraDesligadosEMarcaEnviados(t *testing.T) {
@@ -145,13 +145,13 @@ func TestSalvarEMarcarGestor(t *testing.T) {
 	svc := mensagem.NewMensagemCom(mensagem.Deps_t{Gestores: g, Agora: func() time.Time { return agora }})
 
 	g.On("Salvar", ctx, mensagem_repo.GestorRow_t{ClienteID: 1, Telefone: "5511999990000", Nome: "Roberto Alves", AtualizadoPor: ptr(int64(7))}).Return(nil)
-	n, err := svc.SalvarGestor(ctx, 1, "  Roberto   Alves ", "(11) 99999-0000", 7)
+	n, err := svc.SalvarGestor(ctx, 1, "  Roberto   Alves ", "(11) 99999-0000", nil, 7)
 	require.NoError(t, err)
 	require.Equal(t, "5511999990000", n)
 
-	_, err = svc.SalvarGestor(ctx, 1, "X", "123", 7)
+	_, err = svc.SalvarGestor(ctx, 1, "X", "123", nil, 7)
 	require.ErrorIs(t, err, mensagem.ErrTelefone)
-	_, err = svc.SalvarGestor(ctx, 1, "X", "", 7)
+	_, err = svc.SalvarGestor(ctx, 1, "X", "", nil, 7)
 	require.ErrorIs(t, err, mensagem.ErrGestorTelefone)
 
 	g.On("Listar", ctx, int64(1)).Return([]mensagem_repo.GestorRow_t{{Telefone: "5511999990000"}}, nil)
@@ -162,3 +162,52 @@ func TestSalvarEMarcarGestor(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestTextoGestorSoComAsPartesEscolhidas(t *testing.T) {
+	regs := []diario.Registro_t{veic("AAA1", "ANA", "2026-10-24", 60, 10), veic("AAA1", "ANA", "2026-10-26", 70, 15)}
+	fr := mensagem.MontarFrota("Caju", "2026-10-26", regs, []mensagem.Resumo_t{{Motorista: "ANA", Nota: f(50)}}, []premiacao.Premiacao_t{nota("ANA", 50)}, nil, false)
+
+	txt := fr.TextoGestor("Roberto", []string{"nota", "motor_ocioso", "atencao"})
+	require.Equal(t, "Bom dia, Roberto! Aqui está o resumo da frota Caju de 26/10 (comparado com 24/10):\n\n"+
+		"⭐ Nota de premiação: 50,0 em outubro\n\n"+
+		"📊 Indicadores da frota:\n⏸️ Motor Ligado Parado: 15,0% 🔸 a melhorar (5,0 pts de diferença)\n\n"+
+		"🔸 Condutores que mais precisam de atenção:\n1. Ana: nota 50,0\n\n"+
+		"Bom trabalho!", txt)
+
+	// sem indicador escolhido não aparece o título dos indicadores; vazio = tudo
+	so := fr.TextoGestor("", []string{"produtividade", "resumo"})
+	require.NotContains(t, so, "📊")
+	require.NotContains(t, so, "Condutores que mais precisam")
+	require.Contains(t, so, "📈 A frota melhorou")
+	require.Contains(t, fr.TextoGestor("", nil), "🦶 Pedal Crítico")
+}
+
+func TestGravarELerSecoes(t *testing.T) {
+	g, err := mensagem.GravarSecoes([]string{"atencao", "nota"})
+	require.NoError(t, err)
+	require.Equal(t, "nota,atencao", g) // na ordem da mensagem
+	require.Equal(t, []string{"nota", "atencao"}, mensagem.LerSecoes(g))
+
+	todas := []string{}
+	for _, s := range mensagem.SecoesGestor {
+		todas = append(todas, s.Chave)
+	}
+	g, err = mensagem.GravarSecoes(todas)
+	require.NoError(t, err)
+	require.Equal(t, "", g) // todas = vazio (recebe também o que entrar depois)
+	require.Equal(t, todas, mensagem.LerSecoes(""))
+
+	_, err = mensagem.GravarSecoes([]string{"nota", "inventado"})
+	require.ErrorIs(t, err, mensagem.ErrGestorSecao)
+}
+
+func TestSalvarGestorComPartesEscolhidas(t *testing.T) {
+	ctx := context.Background()
+	g := new(GestoresMock_t)
+	svc := mensagem.NewMensagemCom(mensagem.Deps_t{Gestores: g, Agora: time.Now})
+	g.On("Salvar", ctx, mensagem_repo.GestorRow_t{ClienteID: 1, Telefone: "5511999990000", Nome: "Roberto", Secoes: "nota,kml"}).Return(nil)
+	_, err := svc.SalvarGestor(ctx, 1, "Roberto", "11999990000", []string{"kml", "nota"}, 0)
+	require.NoError(t, err)
+	_, err = svc.SalvarGestor(ctx, 1, "Roberto", "11999990000", []string{"xyz"}, 0)
+	require.ErrorIs(t, err, mensagem.ErrGestorSecao)
+}

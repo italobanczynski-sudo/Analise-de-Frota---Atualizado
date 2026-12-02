@@ -38,16 +38,22 @@ func (m Mensagem_t) Gestores(ctx context.Context) *middleware.Response_t {
 	return middleware.RetOkData(r)
 }
 
-// SalvarGestor cadastra o gestor do cliente
-func (m Mensagem_t) SalvarGestor(ctx context.Context, nome, telefone string) *middleware.Response_t {
+// SalvarGestor cadastra o gestor do cliente com o que ele recebe (secoes vazio = tudo)
+func (m Mensagem_t) SalvarGestor(ctx context.Context, nome, telefone string, secoes []string) *middleware.Response_t {
 	if _, err := modcliente.NewCliente().Buscar(ctx, m.ClienteID); err != nil {
 		return middleware.RetErro(err)
 	}
-	n, err := modmensagem.NewMensagem().SalvarGestor(ctx, m.ClienteID, nome, telefone, m.UsuarioID)
+	n, err := modmensagem.NewMensagem().SalvarGestor(ctx, m.ClienteID, nome, telefone, secoes, m.UsuarioID)
 	if err != nil {
 		return middleware.RetErro(err)
 	}
-	return middleware.RetOkData(map[string]string{"nome": nome, "telefone": n})
+	gravadas, _ := modmensagem.GravarSecoes(secoes)
+	return middleware.RetOkData(map[string]any{"nome": nome, "telefone": n, "secoes": modmensagem.LerSecoes(gravadas)})
+}
+
+// SecoesGestor devolve as partes do resumo do gestor que podem ser escolhidas
+func SecoesGestor() *middleware.Response_t {
+	return middleware.RetOkData(modmensagem.Secoes())
 }
 
 // ApagarGestor tira o gestor do cliente

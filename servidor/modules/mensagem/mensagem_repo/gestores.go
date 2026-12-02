@@ -14,6 +14,7 @@ type GestorRow_t struct {
 	ClienteID     int64  `db:"cliente_id"`
 	Telefone      string `db:"telefone"`
 	Nome          string `db:"nome"`
+	Secoes        string `db:"secoes"` // o que o gestor recebe, separado por vírgula; vazio = tudo
 	AtualizadoPor *int64 `db:"atualizado_por"`
 }
 
@@ -47,9 +48,10 @@ func NewGestores() Gestores_I {
 	return &Gestores_t{Db: dbPostgres.GetPgConn()}
 }
 
-const sqlSalvarGestor = `INSERT INTO telefones_gestores (cliente_id, telefone, nome, atualizado_por)
-VALUES (:cliente_id, :telefone, :nome, :atualizado_por)
-ON CONFLICT (cliente_id, telefone) DO UPDATE SET nome = EXCLUDED.nome, atualizado_por = EXCLUDED.atualizado_por, atualizado_em = now()`
+const sqlSalvarGestor = `INSERT INTO telefones_gestores (cliente_id, telefone, nome, secoes, atualizado_por)
+VALUES (:cliente_id, :telefone, :nome, :secoes, :atualizado_por)
+ON CONFLICT (cliente_id, telefone) DO UPDATE SET nome = EXCLUDED.nome, secoes = EXCLUDED.secoes,
+	atualizado_por = EXCLUDED.atualizado_por, atualizado_em = now()`
 
 func (r *Gestores_t) Salvar(ctx context.Context, row GestorRow_t) error {
 	_, err := r.Db.NamedExecContext(ctx, sqlSalvarGestor, row)
@@ -63,7 +65,7 @@ func (r *Gestores_t) Apagar(ctx context.Context, clienteID int64, telefone strin
 
 func (r *Gestores_t) Listar(ctx context.Context, clienteID int64) ([]GestorRow_t, error) {
 	rows := []GestorRow_t{}
-	err := r.Db.SelectContext(ctx, &rows, `SELECT cliente_id, telefone, nome, atualizado_por FROM telefones_gestores WHERE cliente_id = $1 ORDER BY nome, telefone`, clienteID)
+	err := r.Db.SelectContext(ctx, &rows, `SELECT cliente_id, telefone, nome, secoes, atualizado_por FROM telefones_gestores WHERE cliente_id = $1 ORDER BY nome, telefone`, clienteID)
 	return rows, err
 }
 

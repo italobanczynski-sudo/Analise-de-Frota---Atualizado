@@ -68,6 +68,8 @@ func GetRoutes(r *gin.Engine) {
 	v1.GET("/clientes/:id/mensagens/enviadas", ctmensagem.Enviadas)
 	// compilado da frota para o gestor (o leitor recebe sem os telefones)
 	v1.GET("/clientes/:id/mensagens/gestor", ctmensagem.Gestor)
+	// o que pode ser escolhido para cada gestor receber
+	v1.GET("/mensagens/gestor/secoes", ctmensagem.SecoesGestor)
 	v1.GET("/painel/dados", ctbase.Dados)
 	v1.GET("/base/:colecao", ctbase.Listar)
 

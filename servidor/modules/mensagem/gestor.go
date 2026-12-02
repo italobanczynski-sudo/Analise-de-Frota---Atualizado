@@ -15,7 +15,11 @@ var (
 	ErrGestorNome       = errors.New("o nome do gestor pode ter no máximo 80 caracteres")
 	ErrGestorTelefone   = errors.New("informe o telefone do gestor")
 	ErrGestorNaoEncontr = errors.New("este telefone não está cadastrado como gestor do cliente")
+	ErrGestorSecao      = errors.New("parte do resumo do gestor desconhecida")
 )
+
+// Secoes devolve as partes do resumo do gestor que podem ser escolhidas, na ordem da mensagem
+func Secoes() []Secao_t { return append([]Secao_t{}, SecoesGestor...) }
 
 // Gestor monta o compilado da frota no dia (até ontem) e a lista de gestores com o texto de cada um
 func (m *mensagem_t) Gestor(ctx context.Context, clienteID int64, cliente, dia string) (MensagemGestor_t, error) {
@@ -51,7 +55,7 @@ func (m *mensagem_t) Gestor(ctx context.Context, clienteID int64, cliente, dia s
 	}
 	parcial := mes == utils.DiaBR(m.d.Agora())[:7]
 	f := MontarFrota(cliente, dia, veic, ativos, atual, anterior, parcial)
-	out := MensagemGestor_t{ResumoFrota_t: f, Texto: f.TextoGestor(""), Gestores: []GestorEnvio_t{}}
+	out := MensagemGestor_t{ResumoFrota_t: f, Texto: f.TextoGestor("", nil), Gestores: []GestorEnvio_t{}}
 	if m.d.Gestores == nil {
 		return out, nil
 	}
@@ -68,7 +72,8 @@ func (m *mensagem_t) Gestor(ctx context.Context, clienteID int64, cliente, dia s
 		quando[e.Telefone] = e.MarcadoEm.Format(time.RFC3339)
 	}
 	for _, g := range gs {
-		e := GestorEnvio_t{Nome: g.Nome, Telefone: g.Telefone, Texto: f.TextoGestor(g.Nome)}
+		sec := LerSecoes(g.Secoes)
+		e := GestorEnvio_t{Nome: g.Nome, Telefone: g.Telefone, Secoes: sec, Texto: f.TextoGestor(g.Nome, sec)}
 		if q, ok := quando[g.Telefone]; ok {
 			e.Enviada = &q
 		}
@@ -102,16 +107,21 @@ func (m *mensagem_t) Gestores(ctx context.Context, clienteID int64) ([]GestorEnv
 		return nil, err
 	}
 	for _, g := range gs {
-		out = append(out, GestorEnvio_t{Nome: g.Nome, Telefone: g.Telefone})
+		out = append(out, GestorEnvio_t{Nome: g.Nome, Telefone: g.Telefone, Secoes: LerSecoes(g.Secoes)})
 	}
 	return out, nil
 }
 
-// SalvarGestor cadastra o gestor (o mesmo telefone troca o nome) e devolve o telefone como ficou gravado
-func (m *mensagem_t) SalvarGestor(ctx context.Context, clienteID int64, nome, telefone string, usuarioID int64) (string, error) {
+// SalvarGestor cadastra o gestor com o que ele recebe (secoes vazio = tudo; o mesmo telefone troca nome e
+// partes) e devolve o telefone como ficou gravado
+func (m *mensagem_t) SalvarGestor(ctx context.Context, clienteID int64, nome, telefone string, secoes []string, usuarioID int64) (string, error) {
 	nome = strings.Join(strings.Fields(nome), " ")
 	if len([]rune(nome)) > 80 {
 		return "", ErrGestorNome
+	}
+	sec, err := GravarSecoes(secoes)
+	if err != nil {
+		return "", err
 	}
 	n, err := NormalizarTelefone(telefone)
 	if err != nil {
@@ -127,7 +137,7 @@ func (m *mensagem_t) SalvarGestor(ctx context.Context, clienteID int64, nome, te
 	if usuarioID > 0 {
 		por = &usuarioID
 	}
-	return n, m.d.Gestores.Salvar(ctx, mensagem_repo.GestorRow_t{ClienteID: clienteID, Telefone: n, Nome: nome, AtualizadoPor: por})
+	return n, m.d.Gestores.Salvar(ctx, mensagem_repo.GestorRow_t{ClienteID: clienteID, Telefone: n, Nome: nome, Secoes: sec, AtualizadoPor: por})
 }
 
 // ApagarGestor tira o gestor do cliente

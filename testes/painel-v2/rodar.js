@@ -22,7 +22,7 @@ if (!chrome) { console.error('Chrome não encontrado: defina CHROME com o caminh
 
 const ROTAS = ['geral', 'retencao', 'retencao?aba=carteira', 'plano', 'estudo', 'frota', 'frota?aba=indicadores', 'frota?aba=qualidade', 'frota?aba=mapa',
   'motoristas', 'motoristas?aba=comportamento', 'motoristas?aba=comparativo', 'motoristas?aba=semanal', 'motoristas?aba=lista', 'motoristas?aba=mensagens',
-  'motoristas?aba=premiacao', 'dados', 'dados?aba=integracao', 'dados?aba=diagnostico', 'dados?aba=notaconsumo'];
+  'motoristas?aba=premiacao', 'gestores', 'dados', 'dados?aba=integracao', 'dados?aba=diagnostico', 'dados?aba=notaconsumo'];
 
 /* roda dentro da página: percorre rotas, abas, segmentos e o painel do condutor; grava o relatório no DOM */
 function varredura(rotas, longo) {
@@ -93,8 +93,25 @@ function varredura(rotas, longo) {
     rel.push({ r: 'mensagens · marcar resumo do gestor', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: (t.match(/ENVIADA \d/g) || []).length < 4 });
   }, function () { location.hash = '#/motoristas?aba=telefones'; }, function () {}, function () {}, function () {
     var t = (document.getElementById('view') || {}).innerText || '';
-    rel.push({ r: 'motoristas · telefones', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Telefones dos condutores/.test(t) || !/TST0A10/.test(t) || !/Gestores da frota/.test(t) || !/Gestor Teste/.test(t) });
-  }, function () {
+    rel.push({ r: 'motoristas · telefones', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Telefones dos condutores/.test(t) || !/TST0A10/.test(t) });
+  }, function () { location.hash = '#/gestores'; }, function () {}, function () {}, function () {
+    // tela Gestores: lista com o que cada um recebe; editar carrega as partes marcadas; salvar manda as partes
+    var t = (document.getElementById('view') || {}).innerText || '';
+    var marcadas = document.querySelectorAll('input[name="gest-sec"]:checked').length;
+    rel.push({ r: 'gestores · lista e cadastro', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Gestores da frota/.test(t) || !/Gestor Teste/.test(t) || !/2 DE 13 PARTES/.test(t) || !/RECEBE TUDO/.test(t) || marcadas !== 13 });
+    var e = document.querySelector('[data-act=gest-edit]'); if (e) e.click(); else erros.push('HARNESS sem botão Editar gestor');
+  }, function () {}, function () {
+    var t = (document.getElementById('view') || {}).innerText || '';
+    var marcadas = [].map.call(document.querySelectorAll('input[name="gest-sec"]:checked'), function (i) { return i.value; }).join(',');
+    rel.push({ r: 'gestores · editar', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: !/Editar Gestor Teste/.test(t) || marcadas !== 'nota,atencao' });
+    var at = document.querySelector('input[name="gest-sec"][value="atencao"]'); if (at) at.checked = false;
+    var b = document.querySelector('[data-act=gest-add]'); if (b) b.click(); else erros.push('HARNESS sem botão Salvar gestor');
+  }, function () {}, function () {}, function () {
+    // o servidor de teste guarda as partes salvas: tirar "atencao" deixa o gestor com 1 de 13
+    var t = (document.getElementById('view') || {}).innerText || '';
+    rel.push({ r: 'gestores · salvar', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [], falhou: /Editar Gestor Teste/.test(t) || !/1 DE 13 PARTES/.test(t) });
+    location.hash = '#/motoristas?aba=telefones';
+  }, function () {}, function () {}, function () {
     // importar planilha: cabeçalho, um condutor da plataforma (troca o número) e um que não existe
     var b = document.querySelector('[data-act=tel-imp]'); if (b) b.click(); else erros.push('HARNESS sem botão Importar planilha');
   }, function () {
@@ -241,6 +258,11 @@ function servidor(html) {
   let dados = dadosAtuais();
   // premissas gravadas pelo painel clássico (mesmo formato): o Cliente Teste já tem diesel próprio
   const premissas = new Map([['pr-cliente-teste', { cliente: 'Cliente Teste', preco: 6.5, valorEquip: null, qtd: null, historico: [] }]]);
+  // partes do resumo do gestor (as mesmas chaves de mensagem.SecoesGestor no servidor Go)
+  const SECOES_G = [['nota', 'visao'], ['produtividade', 'visao'], ['condutores', 'visao'], ['kml', 'visao'], ['inicio_faixa_verde', 'indicadores'], ['embalo', 'indicadores'],
+    ['motor_ocioso', 'indicadores'], ['excesso_rotacao', 'indicadores'], ['tempo_excesso_velocidade', 'indicadores'], ['piloto_automatico', 'indicadores'], ['pressao_acelerador', 'indicadores'],
+    ['resumo', 'analise'], ['atencao', 'analise']].map(([chave, grupo]) => ({ chave, grupo, rotulo: 'Parte ' + chave }));
+  let secoesGestor = ['nota', 'atencao'];
   const ok = (res, d) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, dados: d })); };
   return http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -269,10 +291,11 @@ function servidor(html) {
         gestores: [{ nome: 'Gestor Teste', telefone: '5511977776666', texto, enviada: null }, { nome: '', telefone: '5511977775555', texto, enviada: '2026-01-01T10:00:00Z' }] });
     }
     if (/^\/api\/v1\/clientes\/\d+\/mensagens\/gestor\/enviada$/.test(u.pathname)) return ok(res, { enviada: true });
+    if (u.pathname === '/api/v1/mensagens/gestor/secoes') return ok(res, SECOES_G);
     if (/^\/api\/v1\/clientes\/\d+\/gestores$/.test(u.pathname)) {
-      if (req.method === 'GET') return ok(res, [{ nome: 'Gestor Teste', telefone: '5511977776666' }]);
+      if (req.method === 'GET') return ok(res, [{ nome: 'Gestor Teste', telefone: '5511977776666', secoes: secoesGestor }, { nome: 'Outro Gestor', telefone: '5511977775555', secoes: SECOES_G.map((s) => s.chave) }]);
       if (req.method === 'DELETE') return ok(res, { apagado: true });
-      let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => ok(res, { nome: JSON.parse(b).nome, telefone: '5511977774444' })); return;
+      let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { const j = JSON.parse(b); if (j.telefone === '5511977776666') secoesGestor = j.secoes; ok(res, { nome: j.nome, telefone: '5511977774444', secoes: j.secoes }); }); return;
     }
     let m = u.pathname.match(/^\/api\/v1\/clientes\/(\d+)\/(ao-vivo|mensagens\/enviadas|condutores)$/);
     if (m) {
@@ -318,7 +341,7 @@ async function fotos(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const srv = servidor(fs.readFileSync(HTML, 'utf8'));
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  for (const r of ['geral', 'retencao', 'frota', 'estudo', 'dados?aba=notaconsumo', 'dados?aba=diagnostico', 'frota?aba=mapa', 'motoristas', 'motoristas?aba=lista', 'motoristas?aba=mensagens', 'motoristas?aba=premiacao', 'plano']) {
+  for (const r of ['geral', 'retencao', 'frota', 'estudo', 'dados?aba=notaconsumo', 'dados?aba=diagnostico', 'frota?aba=mapa', 'motoristas', 'motoristas?aba=lista', 'motoristas?aba=mensagens', 'motoristas?aba=premiacao', 'gestores', 'plano']) {
     const perfil = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-'));
     const arq = path.join(dir, r.replace(/\W+/g, '-') + '.png');
     await new Promise((ok) => execFile(chrome, ['--headless=new', '--disable-gpu', '--no-sandbox', '--host-resolver-rules=MAP combustivelapi.com.br 127.0.0.1', '--hide-scrollbars', '--user-data-dir=' + perfil, '--window-size=1440,' + (process.env.ALTURA || 2600),

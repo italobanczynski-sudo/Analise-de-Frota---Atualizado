@@ -8,6 +8,7 @@ const ROUTES={
   estudo:{t:'Estudo do projeto',i:'coin',f:vStudy},
   frota:{t:'Frota',i:'truck',f:vFleet,g:'Operação'},
   motoristas:{t:'Motoristas',i:'users',f:vDrivers},
+  gestores:{t:'Gestores',i:'msg',f:vGestores},
   dados:{t:'Regras e integração',i:'sliders',f:vSettings,g:'Sistema'}
 };
 const LEGACY={churn:'retencao',visao:'frota','individual/veiculo':'frota','individual/motorista':'motoristas',premiacao:'motoristas?aba=premiacao',mensagens:'motoristas?aba=mensagens',api:'dados?aba=integracao',config:'dados',individual:'motoristas'};
@@ -285,6 +286,9 @@ const ACT={
   'gest-wa':el=>{const g=gestItem(el);if(g)copyText(g.texto)},
   'gest-mark':el=>marcaGestor(el),
   'gest-add':el=>salvaGestor(el),
+  'gest-edit':el=>{const x=GESTS[S.client];const g=x&&x.lista&&x.lista[+el.dataset.i];if(!g)return;S.u.gEdit=g.telefone;go();window.scrollTo({top:0,behavior:'smooth'})},
+  'gest-cancel':()=>{S.u.gEdit=null;go()},
+  'gest-sel':el=>{document.querySelectorAll('input[name="gest-sec"]').forEach(i=>{i.checked=el.dataset.v==='1'})},
   'gest-del':el=>apagaGestor(el),
   'tel-desl':async el=>{const cid=S.client,x=CONDS[cid];const c=x&&x.lista&&x.lista[+el.dataset.i];if(!c)return;const desl=el.dataset.v==='1';
     if(desl&&!confirm('Desligar '+c.motorista+'?\n\nEle sai da fila de mensagens e o robô do WhatsApp deixa de mandar para ele. Dá para reativar depois.'))return;

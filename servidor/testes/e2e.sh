@@ -112,6 +112,14 @@ confere "condutores de cliente inexistente" 404 "$(req admin GET /api/v1/cliente
 confere "apaga telefone (vazio)" 200 "$(req admin PUT /api/v1/clientes/$ID_CLI/mensagens/telefone '{"motorista":"motorista e2e","telefone":""}')"
 confere "cadastra gestor da frota" 200 "$(req admin PUT /api/v1/clientes/$ID_CLI/gestores '{"nome":"Gestor E2E","telefone":"(11) 98888-0000"}')"
 contem "telefone do gestor com o 55" '"telefone":"5511988880000"'
+confere "partes do resumo do gestor" 200 "$(req admin GET /api/v1/mensagens/gestor/secoes)"
+contem "lista as partes" '"chave":"atencao"'
+confere "gestor com partes escolhidas" 200 "$(req admin PUT /api/v1/clientes/$ID_CLI/gestores '{"nome":"Gestor Partes","telefone":"11988881111","secoes":["atencao","nota"]}')"
+contem "partes na ordem da mensagem" '"secoes":\["nota","atencao"\]'
+confere "gestor com parte desconhecida" 400 "$(req admin PUT /api/v1/clientes/$ID_CLI/gestores '{"telefone":"11988881111","secoes":["xyz"]}')"
+confere "lista gestores com as partes" 200 "$(req admin GET /api/v1/clientes/$ID_CLI/gestores)"
+contem "partes gravadas" '"secoes":\["nota","atencao"\]'
+confere "apaga gestor com partes" 200 "$(req admin DELETE "/api/v1/clientes/$ID_CLI/gestores?telefone=11988881111")"
 confere "gestor sem telefone" 400 "$(req admin PUT /api/v1/clientes/$ID_CLI/gestores '{"nome":"Gestor E2E"}')"
 confere "lista gestores" 200 "$(req admin GET /api/v1/clientes/$ID_CLI/gestores)"
 contem "gestor na lista" '"nome":"Gestor E2E"'

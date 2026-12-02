@@ -70,29 +70,77 @@ type GestorEnvio_t struct {
 	Telefone string  `json:"telefone"`
 	Texto    string  `json:"texto"`
 	Enviada  *string `json:"enviada"` // quando foi marcado (RFC 3339); nil = ainda não
+	// Secoes: o que o gestor recebe (chaves de SecoesGestor), na ordem da mensagem; sempre preenchido
+	Secoes []string `json:"secoes"`
 }
 
-// TextoGestorTemplate é o modelo do compilado; {{chave}} são trocados em TextoGestor
-const TextoGestorTemplate = `Bom dia{{nome}}! Aqui está o resumo da frota {{cliente}} de {{dia}}{{comparado}}:
+// Secao_t é uma parte do resumo do gestor que pode ser ligada ou desligada para cada gestor
+type Secao_t struct {
+	Chave  string `json:"chave"`
+	Rotulo string `json:"rotulo"`
+	Grupo  string `json:"grupo"`
+	linha  string // emoji e rótulo antes do valor ("" = bloco com formato próprio)
+}
 
-⭐ Nota de premiação: {{nota}}
-🛣️ Produtividade: {{produtividade}}
-👥 Condutores avaliados no dia: {{condutores}}
-⛽ Média geral da frota: {{kml}}
+// SecoesGestor: as partes do resumo, na ordem da mensagem. Grupos: visao (números da frota), indicadores, analise.
+var SecoesGestor = []Secao_t{
+	{"nota", "Nota de premiação", "visao", "⭐ Nota de premiação: "},
+	{"produtividade", "Produtividade (km, veículos, km por veículo)", "visao", "🛣️ Produtividade: "},
+	{"condutores", "Condutores avaliados no dia", "visao", "👥 Condutores avaliados no dia: "},
+	{"kml", "Média geral da frota (km/l)", "visao", "⛽ Média geral da frota: "},
+	{"inicio_faixa_verde", "Início de Faixa Verde", "indicadores", "🟢 Início de Faixa Verde: "},
+	{"embalo", "Aproveitamento de Embalo", "indicadores", "🚛 Aproveitamento de Embalo: "},
+	{"motor_ocioso", "Motor Ligado Parado", "indicadores", "⏸️ Motor Ligado Parado: "},
+	{"excesso_rotacao", "Acelerando acima do Verde", "indicadores", "🔺 Acelerando acima do Verde: "},
+	{"tempo_excesso_velocidade", "Excesso de Velocidade", "indicadores", "🚨 Excesso de Velocidade: "},
+	{"piloto_automatico", "Piloto Automático", "indicadores", "🎯 Piloto Automático: "},
+	{"pressao_acelerador", "Pedal Crítico", "indicadores", "🦶 Pedal Crítico: "},
+	{"resumo", "Evolução e ponto de atenção da frota", "analise", ""},
+	{"atencao", "Os 5 condutores que mais precisam de atenção", "analise", ""},
+}
 
-📊 Indicadores da frota:
-🟢 Início de Faixa Verde: {{inicio_faixa_verde}}
-🚛 Aproveitamento de Embalo: {{embalo}}
-⏸️ Motor Ligado Parado: {{motor_ocioso}}
-🔺 Acelerando acima do Verde: {{excesso_rotacao}}
-🚨 Excesso de Velocidade: {{tempo_excesso_velocidade}}
-🎯 Piloto Automático: {{piloto_automatico}}
-🦶 Pedal Crítico: {{pressao_acelerador}}
+// LerSecoes: a lista gravada ("a,b"; vazio = todas) nas chaves conhecidas, na ordem da mensagem
+func LerSecoes(gravado string) []string {
+	quer := map[string]bool{}
+	for _, s := range strings.Split(gravado, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			quer[s] = true
+		}
+	}
+	out := []string{}
+	for _, s := range SecoesGestor {
+		if len(quer) == 0 || quer[s.Chave] {
+			out = append(out, s.Chave)
+		}
+	}
+	return out
+}
 
-📈 {{evolucao}}
-🎯 Ponto de atenção: {{foco}}{{atencao}}
-
-Bom trabalho!`
+// GravarSecoes confere as chaves e devolve o que vai para o banco: vazio quando são todas (o gestor também recebe
+// o que entrar no resumo depois). Nenhuma chave = todas.
+func GravarSecoes(secoes []string) (string, error) {
+	conhecidas := map[string]bool{}
+	for _, s := range SecoesGestor {
+		conhecidas[s.Chave] = true
+	}
+	quer := map[string]bool{}
+	for _, s := range secoes {
+		if !conhecidas[s] {
+			return "", fmt.Errorf("%w: %q", ErrGestorSecao, s)
+		}
+		quer[s] = true
+	}
+	if len(quer) == 0 || len(quer) == len(SecoesGestor) {
+		return "", nil
+	}
+	l := []string{}
+	for _, s := range SecoesGestor {
+		if quer[s.Chave] {
+			l = append(l, s.Chave)
+		}
+	}
+	return strings.Join(l, ","), nil
+}
 
 // MontarFrota monta o compilado do dia. veic são as linhas por veículo do dia e dos DiasComparacao anteriores
 // (diario.Listar); resumos são as análises dos condutores do dia (já sem desligados); premAtual e premAnterior são
@@ -157,16 +205,42 @@ func MontarFrota(cliente, dia string, veic []diario.Registro_t, resumos []Resumo
 	return f
 }
 
-// TextoGestor preenche o modelo; nome vazio = sem o nome do gestor na saudação
-func (f ResumoFrota_t) TextoGestor(nome string) string {
+// TextoGestor monta a mensagem só com as partes escolhidas (secoes: chaves de SecoesGestor; vazio = todas), em
+// blocos separados por linha em branco; nome vazio = sem o nome do gestor na saudação
+func (f ResumoFrota_t) TextoGestor(nome string, secoes []string) string {
 	if f.Veiculos == 0 {
 		return fmt.Sprintf("Bom dia%s! Em %s nenhum veículo da frota %s rodou, então não há resumo da frota para este dia.", saudacao(nome), dataBR(f.Dia), f.textos["cliente"])
 	}
-	t := strings.ReplaceAll(TextoGestorTemplate, "{{nome}}", saudacao(nome))
-	for k, v := range f.textos {
-		t = strings.ReplaceAll(t, "{{"+k+"}}", v)
+	quer := map[string]bool{}
+	for _, s := range LerSecoes(strings.Join(secoes, ",")) {
+		quer[s] = true
 	}
-	return t
+	var visao, inds []string
+	for _, s := range SecoesGestor {
+		if !quer[s.Chave] || s.linha == "" {
+			continue
+		}
+		l := s.linha + f.textos[s.Chave]
+		if s.Grupo == "indicadores" {
+			inds = append(inds, l)
+		} else {
+			visao = append(visao, l)
+		}
+	}
+	blocos := []string{"Bom dia" + saudacao(nome) + "! Aqui está o resumo da frota " + f.textos["cliente"] + " de " + f.textos["dia"] + f.textos["comparado"] + ":"}
+	if len(visao) > 0 {
+		blocos = append(blocos, strings.Join(visao, "\n"))
+	}
+	if len(inds) > 0 {
+		blocos = append(blocos, "📊 Indicadores da frota:\n"+strings.Join(inds, "\n"))
+	}
+	if quer["resumo"] {
+		blocos = append(blocos, "📈 "+f.textos["evolucao"]+"\n🎯 Ponto de atenção: "+f.textos["foco"])
+	}
+	if quer["atencao"] && f.textos["atencao"] != "" {
+		blocos = append(blocos, f.textos["atencao"])
+	}
+	return strings.Join(append(blocos, "Bom trabalho!"), "\n\n")
 }
 
 func saudacao(nome string) string {
@@ -265,7 +339,7 @@ func textoAtencao(l []Atencao_t) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n\n🔸 Condutores que mais precisam de atenção:")
+	b.WriteString("🔸 Condutores que mais precisam de atenção:")
 	for i, a := range l {
 		b.WriteString(fmt.Sprintf("\n%d. %s", i+1, nomeCurto(a.Motorista)))
 		partes := []string{}

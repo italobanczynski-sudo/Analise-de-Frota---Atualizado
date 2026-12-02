@@ -12,6 +12,13 @@ import (
 type GestorRequest struct {
 	Nome     string `json:"nome" validate:"max=80"`
 	Telefone string `json:"telefone" validate:"required,max=30"`
+	// Secoes: o que o gestor recebe (GET /mensagens/gestor/secoes); vazio ou ausente = tudo
+	Secoes []string `json:"secoes" validate:"max=30"`
+}
+
+// SecoesGestor: GET /api/v1/mensagens/gestor/secoes — as partes do resumo do gestor que podem ser escolhidas
+func SecoesGestor(c *gin.Context) {
+	controller.Response(c, mwmensagem.SecoesGestor())
 }
 
 type GestorTelefoneRequest struct {
@@ -58,7 +65,7 @@ func SalvarGestor(c *gin.Context) {
 		controller.RetFail(c, "envie o telefone do gestor (e o nome, até 80 caracteres)")
 		return
 	}
-	controller.Response(c, mwmensagem.Mensagem_t{ClienteID: id, UsuarioID: controller.UsuarioLogado(c).ID}.SalvarGestor(c.Request.Context(), req.Nome, req.Telefone))
+	controller.Response(c, mwmensagem.Mensagem_t{ClienteID: id, UsuarioID: controller.UsuarioLogado(c).ID}.SalvarGestor(c.Request.Context(), req.Nome, req.Telefone, req.Secoes))
 }
 
 // ApagarGestor: DELETE /api/v1/clientes/:id/gestores?telefone=55...

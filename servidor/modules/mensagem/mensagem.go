@@ -43,7 +43,7 @@ type Service_I interface {
 	// Gestores lista os gestores cadastrados do cliente
 	Gestores(ctx context.Context, clienteID int64) ([]GestorEnvio_t, error)
 	// SalvarGestor cadastra o gestor (o mesmo telefone troca o nome) e devolve o telefone gravado
-	SalvarGestor(ctx context.Context, clienteID int64, nome, telefone string, usuarioID int64) (string, error)
+	SalvarGestor(ctx context.Context, clienteID int64, nome, telefone string, secoes []string, usuarioID int64) (string, error)
 	ApagarGestor(ctx context.Context, clienteID int64, telefone string) error
 	// MarcarGestor registra o compilado do dia como enviado ao telefone do gestor
 	MarcarGestor(ctx context.Context, clienteID int64, dia, telefone string, usuarioID int64) error

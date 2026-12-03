@@ -88,18 +88,21 @@ async function entrar() {
 // O Chrome é aberto por aqui (e não pelo whatsapp-web.js) para liberar o armazenamento persistente: sem ele o
 // WhatsApp Web nega o "storage bucket", desconecta (post_logout) e recarrega sem parar. A sessão fica no perfil
 // do Chrome numa pasta SEM espaços no caminho (com espaços, como a do projeto, o WhatsApp Web também falha).
+// QR_ARQUIVO (pareamento numa máquina sem tela, como a da AWS): o Chrome abre sem janela e o código do QR vai para este arquivo
+const QR_ARQUIVO = process.env.QR_ARQUIVO || '';
 const PERFIL = ENV.PERFIL_CHROME || path.join(process.env.LOCALAPPDATA || AQUI, 'robo-whatsapp-gobrax', 'perfil');
 async function abrirWhatsApp() {
   const { default: puppeteer } = await import('puppeteer');
   const { default: wweb } = await import('whatsapp-web.js');
   if (/\s/.test(PERFIL)) throw new Error('O caminho do perfil do Chrome não pode ter espaços: ' + PERFIL + ' (ajuste PERFIL_CHROME no .env).');
-  const navegador = await puppeteer.launch({ executablePath: CFG.chrome, headless: MODO !== 'parear', defaultViewport: null, userDataDir: PERFIL });
+  const navegador = await puppeteer.launch({ executablePath: CFG.chrome, headless: MODO !== 'parear' || !!QR_ARQUIVO, defaultViewport: null, userDataDir: PERFIL });
   await navegador.defaultBrowserContext().overridePermissions('https://web.whatsapp.com', ['persistent-storage', 'notifications']);
   const cliente = new wweb.Client({ puppeteer: { browserWSEndpoint: navegador.wsEndpoint() } });
   cliente.fechar = async () => { await cliente.destroy().catch(() => {}); await navegador.close().catch(() => {}); };
   const pronto = new Promise((ok, falha) => {
     cliente.on('qr', async (qr) => {
       if (MODO !== 'parear') { falha(new Error('O WhatsApp pediu o QR Code de novo: rode "node robo.mjs parear".')); return; }
+      if (QR_ARQUIVO) { fs.writeFileSync(QR_ARQUIVO, qr); log('QR Code novo gravado em ' + QR_ARQUIVO); return; }
       const { default: qrcode } = await import('qrcode-terminal');
       console.log('\nNo celular do número do robô: WhatsApp › Dispositivos conectados › Conectar um dispositivo, e leia o código:\n');
       qrcode.generate(qr, { small: true });

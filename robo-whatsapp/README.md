@@ -23,6 +23,24 @@ Todo dia às 08:00 manda a análise de ontem (Mensagens do dia) a cada motorista
 6. Com a VM funcionando, **tire o agendamento deste computador** (`Unregister-ScheduledTask -TaskName "Robo WhatsApp Gobrax" -Confirm:$false`): dois robôs na mesma hora podem mandar a mesma mensagem duas vezes.
 7. Ao atualizar o robô: `git pull` na VM.
 
+## Rodar na AWS (o jeito atual: sem nenhum computador ligado)
+
+O robô roda numa máquina Linux da AWS (EC2 `robo-whatsapp`, t3.small, us-east-2, perfil `gobrax` da AWS CLI) e manda as
+mensagens todo dia às 08:00 de Brasília (timer `robo-whatsapp.timer` do systemd). O agendamento do Windows
+(`Robo WhatsApp Gobrax`) fica **desligado** para não mandar em dobro.
+
+- **Acesso:** só pelo Session Manager (sem porta aberta, sem chave SSH). Comandos com `aws ssm send-command`.
+- **Código:** `s3://robo-whatsapp-<conta>-us-east-2/robo.tgz` (bucket privado). **Configuração (.env):** Parameter Store,
+  `/robo-whatsapp/env` (SecureString). Na máquina, `CHROME=/usr/bin/google-chrome-stable` e `PERFIL_CHROME=/opt/robo-whatsapp/perfil`.
+- **Atualizar o robô:** gere o `robo.tgz` (robo.mjs, regras.mjs, package*.json, comunicados), envie ao bucket e rode
+  `sudo /usr/local/bin/robo-atualizar` na máquina. Mudou o .env? Atualize o parâmetro e rode o mesmo comando.
+- **Instalação da máquina:** `aws/instalar.sh` (user data do EC2: Node 22, Chrome, fuso de Brasília, timer).
+- **Parear de novo o WhatsApp** (se pedir QR Code): na máquina,
+  `systemd-run --unit=robo-parear --uid=robo --setenv=HOME=/home/robo --setenv=QR_ARQUIVO=/tmp/qr.txt --working-directory=/opt/robo-whatsapp /usr/bin/node robo.mjs parear`;
+  aqui, `bash aws/parear-qr.sh` e abra `aws/qr.html` no navegador (o QR atualiza sozinho). Com `QR_ARQUIVO`, o
+  pareamento abre o Chrome sem janela e grava o código do QR nesse arquivo em vez de desenhar no terminal.
+- **Ver o que aconteceu:** `journalctl -u robo-whatsapp` e `/opt/robo-whatsapp/logs/`.
+
 ## No dia a dia
 
 - Só recebe quem tem telefone em **Mensagens do dia** (campo em cada motorista). Quem já foi marcado como enviado não recebe de novo.

@@ -109,7 +109,7 @@ function loadExtras(cid,force){
   }
   if(!REAL.msgs[cid]&&!REAL.busy['msg'+cid]){REAL.busy['msg'+cid]=1;
     Gobrax.api.getSent(cid).then(d=>{REAL.msgs[cid]=d||[]}).catch(()=>{REAL.msgs[cid]=[]})
-      .finally(()=>{REAL.busy['msg'+cid]=0;if(S.client===cid&&CUR_ROUTE==='motoristas'&&S.u.drvTab==='mensagens')softRender()})}
+      .finally(()=>{REAL.busy['msg'+cid]=0;if(S.client===cid&&(CUR_ROUTE==='gestores'||CUR_ROUTE==='motoristas'&&S.u.drvTab==='mensagens'))softRender()})}
   if(!REAL.phones[cid]&&!REAL.busy['ph'+cid]){REAL.busy['ph'+cid]=1;
     Gobrax.api.getPhones(cid).then(list=>{(list||[]).forEach(c=>{if(!c.telefone)return;const p=f.drvPlate[nkey(c.motorista)];if(p&&f.byId[p]&&!f.byId[p].phone)f.byId[p].phone=c.telefone;const df=DB.fleets[cid+DRV_SUF],dv=df&&df.byId[df.drvPlate[nkey(c.motorista)]];if(dv&&!dv.phone)dv.phone=c.telefone})})
       .catch(()=>{}).finally(()=>{REAL.phones[cid]=true;REAL.busy['ph'+cid]=0})}
@@ -289,6 +289,7 @@ const ACT={
   'gest-add':el=>salvaGestor(el),
   'gest-edit':el=>{const x=GESTS[S.client];const g=x&&x.lista&&x.lista[+el.dataset.i];if(!g)return;S.u.gEdit=g.telefone;go();window.scrollTo({top:0,behavior:'smooth'})},
   'gest-cancel':()=>{S.u.gEdit=null;go()},
+  'gest-per':el=>{S.u.gPer=+el.dataset.v;go()},
   'gest-sel':el=>{document.querySelectorAll('input[name="gest-sec"]').forEach(i=>{i.checked=el.dataset.v==='1'})},
   'gest-del':el=>apagaGestor(el),
   /* Retrospectiva do mês */

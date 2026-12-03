@@ -177,6 +177,39 @@ async function marcaGestor(el){
   catch(e){toast(e.message)}
   go();
 }
+/* ---------- Gestores · evolução: mensagens enviadas aos condutores por dia analisado e a Nota Gobrax do dia (a nota do mês
+   de cada condutor guardada no envio; média de quem recebeu). Dois gráficos com os mesmos dias, um embaixo do outro:
+   escalas diferentes não dividem um eixo. ---------- */
+function gestEvolucao(C){
+  const cid=C.rcid||C.cid,sent=REAL.msgs[cid],per=S.u.gPer||30;
+  const seg=segHtml([['30','30 dias'],['60','60 dias'],['90','90 dias']],String(per),'gest-per');
+  const card=(sub,corpo)=>`<div class="card rise sec">${cardH('Envios das mensagens e Nota Gobrax',sub,seg)}${corpo}</div>`;
+  if(!sent)return card('Carregando…','<div class="skel" style="min-height:260px"></div>');
+  const fim=T0-1,ini=T0-per,by={};
+  for(const s of sent){if(isDesl(cid,s.motorista))continue;
+    for(const e of s.envios||[]){const t=dIdx(String(e.dia).slice(0,10));if(t<ini||t>fim)continue;
+      const d=by[t]=by[t]||{n:0,s:0,k:0};d.n++;const nt=nv(e.nota);if(nt!=null&&nt>=0&&nt<=100){d.s+=nt;d.k++}}}
+  const dias=[];for(let t=ini;t<=fim;t++)dias.push(t);
+  const qtd=dias.map(t=>by[t]?by[t].n:0),nota=dias.map(t=>by[t]&&by[t].k?by[t].s/by[t].k:null),labels=dias.map(t=>fmt.dm(dIso(t)));
+  const total=qtd.reduce((a,b)=>a+b,0),comEnvio=qtd.filter(Boolean).length;
+  if(!total)return card(`Últimos ${per} dias`,'<div class="empty"><b>Nenhuma mensagem enviada no período</b>Quando o robô do WhatsApp enviar as mensagens do dia, os envios e a nota aparecem aqui.</div>');
+  const iN=nota.map((v,i)=>v!=null?i:-1).filter(i=>i>=0),n0=iN.length?nota[iN[0]]:null,n1=iN.length?nota[iN[iN.length-1]]:null;
+  const dlt=iN.length>1?n1-n0:null;
+  const kpi=(t,v,s)=>`<div><div class="xs muted">${t}</div><div class="v" style="font-size:24px;font-weight:800">${v}</div><div class="xs muted">${s}</div></div>`;
+  const topo=`<div class="grid g3" style="gap:16px;margin-bottom:14px">
+    ${kpi('Mensagens enviadas',fmt.n(total,0),`em ${comEnvio} dia${comEnvio===1?'':'s'} dos últimos ${per}`)}
+    ${kpi('Nota Gobrax no 1º envio do período',n0!=null?fmt.n(n0,1):'—',iN.length?fmt.dmy(dIso(dias[iN[0]])):'sem nota')}
+    ${kpi('Nota Gobrax no último envio',n1!=null?fmt.n(n1,1):'—',dlt!=null?`${dl(dlt,true,1,' pts')} no período`:'sem duas notas para comparar')}</div>`;
+  const vs=nota.filter(v=>v!=null);
+  const passo=Math.max(1,Math.ceil(dias.length/8));   /* as mesmas datas embaixo dos dois gráficos */
+  const rng=vs.length?{ymin:Math.max(0,Math.floor(Math.min(...vs)/5)*5-5),ymax:Math.min(100,Math.ceil(Math.max(...vs)/5)*5+5)}:{};
+  const linha=lineChart({labels,series:[{vals:nota,color:'var(--laranja)',dots:true,join:true}],...rng,band:true,step:passo,w:720,h:220,pl:44,pr:10,yfmt:v=>fmt.n(v,0),
+    tip:i=>by[dias[i]]?`<b>${fmt.dmy(dIso(dias[i]))}</b><br>Nota Gobrax: ${nota[i]!=null?fmt.n(nota[i],1):'sem nota'}<br>${qtd[i]} mensagem(ns) enviada(s)`:'',aria:'Nota Gobrax por dia'});
+  const barras=dailyBars(qtd,labels,{w:720,h:170,u:' mensagem(ns)',int:true,step:passo,aria:'Mensagens enviadas por dia'});
+  return card(`Últimos ${per} dias · dia analisado (a mensagem sai na manhã seguinte)`,`${topo}
+    <div class="tag">Nota Gobrax do dia</div><div class="xs muted" style="margin:2px 0 4px">Média da nota do mês dos condutores que receberam a mensagem, como estava naquele dia. Dia sem envio fica sem ponto.</div>${linha}
+    <div class="tag" style="margin-top:14px">Mensagens enviadas por dia</div><div class="xs muted" style="margin:2px 0 4px">Análises do dia enviadas aos condutores (pelo robô ou marcadas no painel).</div>${barras}`);
+}
 /* ---------- TELA · Gestores da frota: cadastro do telefone e escolha do que cada gestor recebe no resumo ---------- */
 let SECG=null;
 const recarregaGest=()=>{if(CUR_ROUTE==='gestores')softRender()};
@@ -227,7 +260,7 @@ function vGestores(C){
       <div class="row" style="margin-top:10px;gap:6px"><button class="btn sm ghost" data-act="gest-edit" data-i="${i}">${ico('edit',14)} Editar</button><a class="btn sm ghost" href="${waUrl(g.telefone,'')}" target="_blank" rel="noopener">${ico('msg',14)} Conferir</a><button class="btn sm ghost" data-act="gest-del" data-i="${i}">Remover</button></div></div>`}).join('');
   const lista=`<div class="card rise sec">${cardH('Gestores cadastrados',x.lista.length?`${x.lista.length} gestor${x.lista.length===1?'':'es'} · o robô manda às 08:00: diário todo dia, semanal na segunda, mensal no dia 1º`:'Nenhum gestor cadastrado ainda')}
     ${x.lista.length?`<div class="grid g2">${cards}</div>`:'<div class="empty"><b>Nenhum gestor</b>Cadastre acima quem deve receber o resumo da frota.</div>'}</div>`;
-  return head+form+lista;
+  return head+gestEvolucao(C)+form+lista;
 }
 async function salvaGestor(el){
   const cid=S.client,def=CLIENT_DEFS.find(c=>c.id===cid),n=$('#gest-nome'),t=$('#gest-tel');if(!def||!t||!t.value.trim()){toast('Informe o telefone do gestor.');return}

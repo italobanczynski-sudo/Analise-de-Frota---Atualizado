@@ -214,10 +214,10 @@ function openCalDay(el){
 function dailyBars(vals,labels,o={}){
   const W=o.w||560,H=o.h||240,pl=44,pr=10,pt=18,pb=28;const v=vals.filter(x=>x!=null);if(!v.length)return`<div class="empty"><b>Sem dados no período</b></div>`;
   const max0=Math.max(...v)||1;const nice=r=>{const p=Math.pow(10,Math.floor(Math.log10(r)));const f=r/p;return(f<1.5?1:f<3?2:f<7?5:10)*p};
-  const stp=nice(max0/4),hi=Math.ceil(max0/stp)*stp;const n=vals.length,bw=(W-pl-pr)/n;const y=x=>pt+(hi-x)/hi*(H-pt-pb);const id=uid('ht');
+  const stp=o.int?Math.max(1,Math.round(nice(max0/4))):nice(max0/4),hi=Math.ceil(max0/stp)*stp;const n=vals.length,bw=(W-pl-pr)/n;const y=x=>pt+(hi-x)/hi*(H-pt-pb);const id=uid('ht');
   let g=`<defs><pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--soft)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--n300)" stroke-width="2.4"/></pattern></defs>`;
   const dk=stp<0.1?2:stp<1?1:0;for(let j=0,nt=Math.round(hi/stp);j<=nt;j++){const k=j*stp;g+=`<line class="grid-l" x1="${pl}" x2="${W-pr}" y1="${y(k)}" y2="${y(k)}"/><text x="${pl-8}" y="${y(k)+4}" text-anchor="end">${fmt.n(k,dk)}</text>`}
-  const st=Math.max(1,Math.ceil(n/8));labels.forEach((l,i)=>{if(i%st===0)g+=`<text x="${pl+bw*i+bw/2}" y="${H-8}" text-anchor="middle">${esc(l)}</text>`});
+  const st=o.step||Math.max(1,Math.ceil(n/8));labels.forEach((l,i)=>{if(i%st===0)g+=`<text x="${pl+bw*i+bw/2}" y="${H-8}" text-anchor="middle">${esc(l)}</text>`});
   /* barra com no máximo 56 de largura e centralizada: com poucos dias no período ela não vira um bloco */
   const bwr=Math.min(bw*.7,56);
   const bars=vals.map((x,i)=>x==null?'':`<rect class="dbar" style="--i:${i}" x="${(pl+bw*i+(bw-bwr)/2).toFixed(1)}" y="${y(x).toFixed(1)}" width="${bwr.toFixed(1)}" height="${(H-pb-y(x)).toFixed(1)}" rx="3" fill="url(#${id})" data-tt="<b>${esc(labels[i])}</b><br>${fmt.n(x,o.d||0)}${o.u||''}"/>`).join('');

@@ -64,16 +64,17 @@ function lineChart(o){
   if(o.ymin==null){const pd=(hi-lo)*0.12||1;lo-=pd;hi+=pd}if(hi===lo)hi=lo+1;
   const nice=r=>{const p=Math.pow(10,Math.floor(Math.log10(r)));const f=r/p;return(f<1.5?1:f<3?2:f<7?5:10)*p};
   const stp=nice((hi-lo)/4);lo=Math.floor(lo/stp+1e-9)*stp;hi=Math.ceil(hi/stp-1e-9)*stp;
-  const x=i=>pl+(n<=1?(W-pl-pr)/2:i*(W-pl-pr)/(n-1));const y=v=>pt+(hi-v)/(hi-lo)*(H-pt-pb);
+  /* band: cada ponto no centro da sua faixa, como as barras de dailyBars (para alinhar um gráfico em cima do outro) */
+  const x=o.band?i=>pl+(i+.5)*(W-pl-pr)/n:i=>pl+(n<=1?(W-pl-pr)/2:i*(W-pl-pr)/(n-1));const y=v=>pt+(hi-v)/(hi-lo)*(H-pt-pb);
   const yf=o.yfmt||(v=>fmt.n(v,2));let g='';
   const nt=Math.round((hi-lo)/stp);for(let k=0;k<=nt;k++){const v=lo+stp*k;const yy=y(v);g+=`<line class="grid-l" x1="${pl}" x2="${W-pr}" y1="${yy}" y2="${yy}"/><text x="${pl-8}" y="${yy+4}" text-anchor="end">${yf(v)}</text>`}
-  const step=Math.max(1,Math.ceil(n/7));for(let i=0;i<n;i+=step)g+=`<text x="${x(i)}" y="${H-(o.sub?20:6)}" text-anchor="middle">${esc(o.labels[i])}</text>`;
+  const step=o.step||Math.max(1,Math.ceil(n/7));for(let i=0;i<n;i+=step)g+=`<text x="${x(i)}" y="${H-(o.sub?20:6)}" text-anchor="middle">${esc(o.labels[i])}</text>`;
   if(o.sub)o.sub.forEach((t,i)=>{if(t&&i%step===0)g+=`<text x="${x(i)}" y="${H-6}" text-anchor="middle" style="font-size:10.5px;font-weight:700">${esc(t)}</text>`});
   let body='';
   if(o.base){const yy=y(o.base.v);body+=`<line x1="${pl}" x2="${W-pr}" y1="${yy}" y2="${yy}" stroke="var(--n400)" stroke-width="1.5" stroke-dasharray="5 5"/><text x="${W-pr}" y="${yy-6}" text-anchor="end">${esc(o.base.label)}</text>`}
   o.series.forEach((s,si)=>{
     let d='',ar='',seg=[];
-    s.vals.forEach((v,i)=>{if(v==null||!isFinite(v)){if(seg.length)flush();return}seg.push([x(i),y(v)])});flush();
+    s.vals.forEach((v,i)=>{if(v==null||!isFinite(v)){if(seg.length&&!s.join)flush();return}seg.push([x(i),y(v)])});flush();   /* join: liga os pontos por cima dos dias sem dado */
     function flush(){if(!seg.length)return;d+='M'+seg.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' L');if(s.area&&seg.length>1)ar+='M'+seg[0][0].toFixed(1)+' '+(H-pb)+' L'+seg.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' L')+' L'+seg[seg.length-1][0].toFixed(1)+' '+(H-pb)+' Z';seg=[]}
     if(ar)body+=`<path class="areaf" d="${ar}" fill="${s.color}" fill-opacity=".14"/>`;
     if(d)body+=`<path class="draw" pathLength="100" d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.w||3}" stroke-linejoin="round" stroke-linecap="round"${s.dash?` stroke-dasharray="${s.dash}" style="animation:none;stroke-dashoffset:0"`:''}/>`;
@@ -82,7 +83,7 @@ function lineChart(o){
   if(o.vline!=null&&o.vline>=0){const mx=x(o.vline);body+=`<line x1="${mx}" x2="${mx}" y1="${pt-6}" y2="${H-pb}" stroke="var(--text)" stroke-width="1.4" stroke-dasharray="4 4" opacity=".55"/>`}
   if(o.vlabels)o.series[0].vals.forEach((v,i)=>{if(v!=null&&isFinite(v))body+=`<text class="pt" style="--i:${i};font-weight:800;font-size:12px;fill:var(--text)" x="${x(i)}" y="${y(v)-10}" text-anchor="middle">${o.vlabels(v,i)}</text>`});
   if(o.marks)o.marks.forEach(m=>{const mx=x(m.i);body+=`<line x1="${mx}" x2="${mx}" y1="${pt-4}" y2="${H-pb}" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="4 4" opacity=".55"/><g class="pt" style="--i:${m.n}"><circle cx="${mx}" cy="${pt-16}" r="11" fill="var(--preto)"/><text x="${mx}" y="${pt-12}" text-anchor="middle" style="fill:#fff;font-weight:700;font-size:12px">${m.n}</text></g>`});
-  let hits='';const bw=(W-pl-pr)/Math.max(1,n-1);
+  let hits='';const bw=(W-pl-pr)/Math.max(1,o.band?n:n-1);
   for(let i=0;i<n;i++){const tip=o.tip?o.tip(i):esc(o.labels[i]);if(!tip)continue;const first=o.series[0].vals[i];
     hits+=`<g class="hit" data-tt="${esc(tip)}"><rect x="${x(i)-bw/2}" y="${pt}" width="${bw}" height="${H-pt-pb}"/><line class="xh" x1="${x(i)}" x2="${x(i)}" y1="${pt}" y2="${H-pb}"/>${first!=null&&isFinite(first)?`<circle class="xd" cx="${x(i)}" cy="${y(first)}" r="6" fill="${o.series[0].color}" stroke="var(--card)" stroke-width="2"/>`:''}</g>`}
   return`<svg class="chart${o._quiet?' noanim':''}" data-cr="${chartReg(lineChart,o)}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.aria||'Gráfico')}">${g}${body}${hits}</svg>`;

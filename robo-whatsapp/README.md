@@ -11,7 +11,17 @@ Todo dia às 08:00 manda a análise de ontem (Mensagens do dia) a cada motorista
 3. Copie `.env.example` para `.env` e preencha `ROBO_EMAIL` e `ROBO_SENHA`. O `.env` não vai para o Git.
 4. `npm run parear`: abre o Chrome (não precisa ser o navegador do dia a dia) com o QR Code. No celular do número do robô: **WhatsApp › Dispositivos conectados › Conectar um dispositivo**. A sessão fica em `%LOCALAPPDATA%\robo-whatsapp-gobrax` (pasta sem espaços no caminho: com espaços o WhatsApp Web falha).
 5. `npm run teste`: mostra quem receberia a mensagem hoje, sem enviar nada.
-6. `powershell -ExecutionPolicy Bypass -File agendar.ps1`: agenda no Windows para todo dia às 08:00. Se o computador estiver desligado nesse horário, roda quando ligar.
+6. No PowerShell **como Administrador**, nesta pasta: `powershell -ExecutionPolicy Bypass -File agendar.ps1`. Agenda no Windows para todo dia às 08:00 de Brasília, mesmo sem ninguém logado. Se o computador estiver desligado nesse horário, roda quando ligar. Sem Administrador: `agendar.ps1 -SoComLogin` (só roda com o usuário logado).
+
+## Rodar numa máquina virtual Windows (sem depender deste computador)
+
+1. Na VM, instale o [Node.js](https://nodejs.org) (versão 20 ou mais nova), o Google Chrome e o Git. Depois, `git clone` do projeto.
+2. Siga os passos 2 a 6 do "Instalar" **dentro da VM**, com o mesmo usuário do Windows que vai ficar agendado. O `.env` é criado na VM à mão, nunca copiado por chat ou e-mail. Se o Chrome estiver em outro caminho, ajuste `CHROME`.
+3. O pareamento (`npm run parear`) abre o Chrome com o QR Code: faça pela Área de Trabalho Remota. O número do robô pode ficar conectado aqui e na VM ao mesmo tempo (aparelhos conectados).
+4. Teste: `Start-ScheduledTask -TaskName "Robo WhatsApp Gobrax"` e acompanhe `logs\`. Pode fechar a Área de Trabalho Remota (de preferência com **Desconectar**). A tarefa continua.
+5. A VM precisa estar **ligada** das 08:00 até o fim do envio (até 12:00 se os dados atrasarem): desligue o "auto-shutdown" da nuvem ou deixe-o para depois das 12:00.
+6. Com a VM funcionando, **tire o agendamento deste computador** (`Unregister-ScheduledTask -TaskName "Robo WhatsApp Gobrax" -Confirm:$false`): dois robôs na mesma hora podem mandar a mesma mensagem duas vezes.
+7. Ao atualizar o robô: `git pull` na VM.
 
 ## No dia a dia
 

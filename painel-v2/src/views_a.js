@@ -239,12 +239,14 @@ function evoCard(C){
   const comp=L.up.length+L.down.length+L.flat.length,quem=porM?'motoristas':'veículos',vs=S.compare==='mes'?'mesmos dias do mês anterior':'período anterior';
   const lista=(a,cls)=>a.length?`<ul>${a.slice(0,8).map(x=>`<li>${esc(x.n)} <span class="dl ${cls}">${fmt.sp(x.ch)}</span></li>`).join('')}${a.length>8?`<li class="muted">e mais ${a.length-8}</li>`:''}</ul>`:'<p class="muted">nenhum</p>';
   L.up.sort((a,b)=>b.ch-a.ch);L.down.sort((a,b)=>a.ch-b.ch);
-  const corpo=`<p>Consumo (km/l) de cada ${porM?'motorista':'veículo'} neste período contra ele mesmo nos ${esc(vs)}. Evoluiu: mais de 2% melhor. Regrediu: mais de 2% pior. Entre os dois: estável.</p>
+  const corpo=`<p>Consumo (km/l) de cada ${porM?'motorista':'veículo'} neste período contra ele mesmo nos ${esc(vs)}. O número é a média dessas variações, com cada ${porM?'motorista':'veículo'} pesando igual (${comp} na conta). Evoluiu: mais de 2% melhor. Regrediu: mais de 2% pior. Entre os dois: estável.</p>
   <p><b>Evoluíram (${L.up.length})</b></p>${lista(L.up,'good')}<p><b>Regrediram (${L.down.length})</b></p>${lista(L.down,'bad')}
   <p class="xs muted">${L.flat.length} estáve${L.flat.length===1?'l':'is'}${sb?` · ${sb} sem consumo no período de comparação (fora da conta)`:''}.</p>`;
-  const val=comp?count(L.up.length,0)+`<small>de ${comp}</small>`:'sem dado';
-  const dlt=comp?`<span class="dl ${L.down.length?'bad':'good'}">${L.down.length?L.down.length+(L.down.length===1?' regrediu':' regrediram'):'nenhum regrediu'}</span>`:'';
-  return kpiCard('Evolução dos '+quem,val,dlt,`evoluíram no consumo vs ${esc(vs)} ${infoDot('Evolução dos '+quem,corpo)}`,porM?'users':'trend');
+  /* o número: a média da evolução do consumo de cada um (cada motorista pesa igual) */
+  const todos=[...L.up,...L.down,...L.flat],med=comp?todos.reduce((a,x)=>a+x.ch,0)/comp:null;
+  const val=med!=null?count(Math.abs(med),1,med>=0.05?'+':med<=-0.05?'−':'')+'<small>%</small>':'sem dado';
+  const dlt=comp?`<span><span class="dl good" style="white-space:nowrap">${L.up.length} evoluíram</span> · <span class="dl ${L.down.length?'bad':'flat'}" style="white-space:nowrap">${L.down.length} regrediram</span></span>`:'';
+  return kpiCard('Evolução dos '+quem,val,dlt,`consumo de cada um vs ${esc(vs)} ${infoDot('Evolução dos '+quem,corpo)}`,porM?'users':'trend');
 }
 /* selo da confiança com a regra e a tabela escondidas no "!" (no Estudo, ao lado da conta passo a passo) */
 function confSelo(C){

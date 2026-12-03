@@ -91,7 +91,7 @@ em { font-style: normal; color: var(--hi); }
 .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .trio > div { border-top: 2px solid var(--fg); padding-top: .6rem; display: grid; gap: .3rem; align-content: start; }
 .trio b { font: 900 clamp(1.25rem, 6.4cqw, 1.9rem)/1 var(--display); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-.trio span { font: 500 .74rem/1.3 var(--text); opacity: .8; }
+.trio > div > span { font: 500 .74rem/1.3 var(--text); opacity: .8; }
 
 .rank { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: 10px; }
 .rank li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 1rem 1.1rem; border-radius: 18px; background: color-mix(in srgb, var(--fg) 8%, transparent); opacity: 0; }
@@ -129,7 +129,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
   .rise { opacity: 1 !important; }
   .down i { animation: none; }
   #scroll { scroll-behavior: auto; }
-  .rise, .fill, .chart .line, .chart .area, .chart .dot, .fromto .arrow, .rank li { animation: none !important; opacity: 1 !important; }
+  .rise, .fill, .chart .line, .chart .area, .chart .dot, .chart .bar, .fromto .arrow, .rank li, .inds li { animation: none !important; opacity: 1 !important; }
 }
 
 .slide { z-index: 1; }
@@ -204,6 +204,20 @@ button.btn.ghost { background: transparent; color: var(--fg); }
 
 /* rotas */
 .routes { display: grid; gap: 1.1rem; margin-top: .4rem; }
+/* todos os indicadores Gobrax: rótulo, valor e a comparação com o período anterior (seta + texto, nunca só cor) */
+.inds { list-style: none; margin: .2rem 0 0; padding: 0; display: grid; }
+.inds li { display: grid; grid-template-columns: minmax(0, 1fr) auto 5.8em; align-items: baseline; gap: 10px; padding: .5rem 0; border-bottom: 1px solid color-mix(in srgb, var(--fg) 16%, transparent); opacity: 0; }
+.sl.on .inds li { animation: rise .55s cubic-bezier(.2, .7, .2, 1) both; animation-delay: var(--d, 0s); }
+.inds span { font: 600 .86rem/1.2 var(--text); }
+.inds small { display: block; font: 500 .66rem/1.2 var(--text); opacity: .6; }
+.inds b { font: 900 1.05rem/1 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.inds i { font: 800 .74rem/1 var(--text); font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.inds i.ok { color: var(--good); }
+.inds i.bad { color: var(--warn); }
+.inds i.n { opacity: .5; }
+.chart .bar { fill: var(--hi); transform-box: fill-box; transform-origin: bottom; }
+.sl.on .chart .bar { animation: barup .6s cubic-bezier(.2, .7, .2, 1) both; animation-delay: var(--d, 0s); }
+@keyframes barup { from { transform: scaleY(0); } }
 .routes .row { display: flex; justify-content: space-between; font: 700 .95rem/1.2 var(--text); margin-bottom: .4rem; }
 .routes .row span:last-child { font: 900 1.15rem/1 var(--display); font-variant-numeric: tabular-nums; }
 
@@ -333,6 +347,20 @@ button.btn.ghost { background: transparent; color: var(--fg); }
     return s + '</svg>';
   }
 
+  /* mensagens por dia (ou por mês): barras de uma escala só, rótulo em alguns pontos */
+  function barsSvg(sr) {
+    var W = 320, H = 112, x0 = 4, x1 = 316, top = 8, bot = 88, n = sr.length, bw = (x1 - x0) / n;
+    var mx = Math.max.apply(null, sr.map(function (p) { return p.n; }).concat([1])), w = Math.max(2, Math.min(28, bw * 0.7)), st = Math.max(1, Math.ceil(n / 6));
+    var s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Mensagens enviadas: ' + esc(sr.map(function (p) { return p.m + ' ' + p.n; }).join(', ')) + '">';
+    s += '<line class="grid" x1="' + x0 + '" x2="' + x1 + '" y1="' + bot + '" y2="' + bot + '"/>';
+    sr.forEach(function (p, i) {
+      var h = p.n / mx * (bot - top);
+      if (h > 0) s += '<rect class="bar" style="--d:' + (0.9 + i * 0.03).toFixed(2) + 's" x="' + (x0 + i * bw + (bw - w) / 2).toFixed(1) + '" y="' + (bot - h).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2"/>';
+      if (i % st === 0) s += '<text x="' + (x0 + i * bw + bw / 2).toFixed(1) + '" y="' + (bot + 18) + '" text-anchor="middle" font-size="10.5" opacity=".7">' + esc(p.m) + '</text>';
+    });
+    return s + '</svg>';
+  }
+
   function buildSlides(D) {
     var L = [], mesL = String(D.mes).toLowerCase(), serie = ((D.nota && D.nota.serie) || []).slice(-12);
     /* período: mês (padrão), trimestre, semestre ou ano — os textos seguem a palavra que vem nos dados */
@@ -351,7 +379,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
       '</div>' });
 
     var voltas = D.km / 40075;
-    L.push({ t: 'y', bg: 'road', h:
+    L.push({ k: 'km', t: 'y', bg: 'road', h:
       '<div class="slide">' +
       '<div class="eyebrow" ' + rise(.1) + '>Sua frota rodou</div>' +
       '<p class="big" ' + rise(.3) + '>' + num(D.km, 0) + '<small>km</small></p>' +
@@ -363,7 +391,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
     for (var q = vals.length - 1; q > 0 && vals[q] > vals[q - 1]; q--) streak++;
     var best = vals.length > 1 && D.nota.atual >= Math.max.apply(null, vals);
     var leadNota = (best ? 'A melhor nota do período. ' : '') + (streak >= 2 ? streak + ' meses seguidos de alta.' : '');
-    if (temNota) L.push({ t: 'w', bg: 'shock orbs', h:
+    if (temNota) L.push({ k: 'nota', t: 'w', bg: 'shock orbs', h:
       '<div class="slide">' +
       '<div class="eyebrow" ' + rise(.1) + '>Nota média da frota</div>' +
       '<p class="big" ' + rise(.3) + '>' + num(D.nota.atual, 1) + '</p>' +
@@ -372,11 +400,33 @@ button.btn.ghost { background: transparent; color: var(--fg); }
       '<p class="lead" ' + rise(1.1) + '>' + (leadNota || 'Nota média da frota no ' + P + '.') + '</p>' +
       '</div>' });
 
+    /* desde o início do projeto Gobrax (vem do painel: a mesma linha de base da tela Estudo do projeto) */
+    var PJ = D.projeto, EMP = (P === 'mês' || P === 'ano') ? 'em ' : 'no ';
+    if (PJ && PJ.kmlBase > 0) {
+      var lt = PJ.litrosTotal, lp = PJ.litrosPeriodo, temL = lt != null && lt > 0, kmlA = PJ.kmlAtual;
+      var dataIni = PJ.inicio ? String(PJ.inicio).split('-').reverse().join('/') : '';
+      var trioP = [];
+      if (PJ.reais != null && PJ.reais > 0) trioP.push('<div><b>' + (PJ.reais >= 10000 ? num(Math.round(PJ.reais / 1000), 0, ' mil', 'R$ ') : num(Math.round(PJ.reais), 0, '', 'R$ ')) + '</b><span>em diesel economizado desde o início</span></div>');
+      if (lp != null && lp > 0) trioP.push('<div><b>' + num(Math.round(lp), 0, ' L') + '</b><span>a menos só ' + EMP + esc(CURTO) + '</span></div>');
+      if (PJ.notaIni != null && PJ.notaAtual != null) { var dPJ = PJ.notaAtual - PJ.notaIni; trioP.push('<div><b>' + (dPJ >= 0 ? '+' : '−') + fmt(Math.abs(dPJ), 1) + ' pts</b><span>na Nota Gobrax: ' + fmt(PJ.notaIni, 1) + ' em ' + esc(PJ.mesNotaIni || 'o início') + ', ' + fmt(PJ.notaAtual, 1) + ' ' + EMP + esc(CURTO) + '</span></div>'); }
+      if (PJ.kmDiaIni && PJ.kmDiaAtual) trioP.push('<div><b>' + fmt(PJ.kmDiaAtual, 0) + ' km</b><span>por veículo por dia (' + fmt(PJ.kmDiaIni, 0) + ' no início)</span></div>');
+      if (temL || kmlA || trioP.length) L.push({ k: 'projeto', t: 'w', bg: 'shock orbs', h:
+        '<div class="slide">' +
+        '<div class="eyebrow" ' + rise(.1) + '>Desde o início do projeto Gobrax</div>' +
+        (temL ? '<p class="big" ' + rise(.3) + '>' + num(Math.round(lt), 0) + '<small>litros</small></p>' +
+          '<p class="lead" ' + rise(.7) + '>de diesel a menos' + (dataIni ? ' desde ' + dataIni : '') + ', contra o consumo do começo do projeto.</p>'
+          : '<h2 class="title" ' + rise(.25) + '>A evolução <em>desde o início</em></h2>') +
+        (kmlA ? '<div class="fromto" ' + rise(1) + '><div><small>km/L no início</small>' + fmt(PJ.kmlBase, 2) + '</div><div class="arrow"></div><div><small>' + esc(CURTO) + '</small>' + fmt(kmlA, 2) + '</div></div>' : '') +
+        (trioP.length ? '<div class="trio" ' + rise(1.4) + '>' + trioP.slice(0, 3).join('') + '</div>' : '') +
+        '<p class="foot" ' + rise(1.7) + '>Linha de base: ' + esc(PJ.base || 'o começo do projeto') + ' (' + fmt(PJ.kmlBase, 2) + ' km/L). Litros a menos = km rodados ÷ km/L da base − litros usados.' + (PJ.reais > 0 ? ' Em reais, com o diesel das Regras.' : '') + '</p>' +
+        '</div>' });
+    }
+
     var fv = D.faixaVerde, fvRef = fv ? (fv.meta != null ? fv.meta : fv.anterior) : null, dFv = fv && fvRef != null ? fv.valor - fvRef : null;
     var fvPill = dFv == null ? '' : fv.meta != null
       ? pill(fmt(Math.abs(dFv), 1) + ' p.p. ' + (dFv >= 0 ? 'acima' : 'abaixo') + ' da meta', dFv >= 0, dFv < 0, 1.2, 'align-self:center;')
       : pill((dFv >= 0 ? '+' : '−') + fmt(Math.abs(dFv), 1) + ' p.p. sobre o ' + PA + '', dFv >= 0, dFv < 0, 1.2, 'align-self:center;');
-    if (fv) L.push({ t: 'k', bg: 'shock rings', h:
+    if (fv) L.push({ k: 'faixaVerde', t: 'k', bg: 'shock rings', h:
       '<div class="slide">' +
       '<div class="eyebrow" ' + rise(.1) + '>Faixa Verde</div>' +
       '<div class="ringbox" ' + rise(.3) + '>' +
@@ -391,7 +441,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
     if (C && C.kmlAnterior) {
       var litros = D.km / C.kmlAnterior - D.km / C.kmlAtual, co2 = litros * 2.603 / 1000, arv = co2 * 7.14, reais = litros * C.diesel;
       var ef = (C.kmlAtual / C.kmlAnterior - 1) * 100;
-      if (litros > 0) L.push({ t: 'y', bg: 'shock road', h:
+      if (litros > 0) L.push({ k: 'diesel', t: 'y', bg: 'shock road', h:
         '<div class="slide">' +
         '<div class="eyebrow" ' + rise(.1) + '>Rodar melhor gasta menos</div>' +
         '<p class="big" ' + rise(.3) + '>' + num(Math.round(litros), 0) + '<small>litros</small></p>' +
@@ -410,7 +460,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
     var mEsc = M ? (M.escala || Math.max(8, Math.ceil(Math.max(M.valor, M.anterior || 0, M.meta || 0) * 1.6))) : 1;
     var txtEmb = !E ? '' : E.limite != null ? ' Embalo ficou em ' + fmt(E.valor, 1) + '%, ' + (E.valor <= E.limite ? 'dentro' : 'acima') + ' do limite de ' + fmt(E.limite, 0) + '%.'
       : ' Aproveitamento de embalo ficou em ' + fmt(E.valor, 1) + '%' + (E.anterior != null ? ' (' + fmt(E.anterior, 1) + '% no ' + PA + ')' : '') + '.';
-    if (M) L.push({ t: 'k', bg: 'road', h:
+    if (M) L.push({ k: 'mlp', t: 'k', bg: 'road', h:
       '<div class="slide">' +
       '<div class="eyebrow" ' + rise(.1) + '>Motor ligado parado</div>' +
       '<h2 class="title" ' + rise(.25) + '>Quanto <em>menor</em>, melhor.' + (caiu && dM >= 0.05 ? ' E caiu.' : '') + '</h2>' +
@@ -421,10 +471,46 @@ button.btn.ghost { background: transparent; color: var(--fg); }
       '<p class="foot" ' + rise(1.6) + ' style="margin-top:1rem">Menos motor ligado parado é menos diesel gasto à toa. Escala de 0 a ' + fmt(mEsc, 0) + '%.' + txtEmb + '</p>' +
       '</div>' });
 
+    /* todos os indicadores Gobrax do período contra o anterior */
+    var IND = (D.indicadores || []).filter(function (i) { return i && i.valor != null; });
+    if (IND.length >= 2) {
+      var melhorou = 0, comp = 0;
+      var linhas = IND.map(function (i, k) {
+        var d = i.anterior != null ? i.valor - i.anterior : null, est = d == null || Math.abs(d) < (i.casas >= 2 ? 0.005 : 0.05);
+        var bom = d != null && !est && ((d > 0) !== !!i.menorMelhor);
+        if (d != null) { comp++; if (bom) melhorou++; }
+        var un = i.unidade === '%' ? '%' : (i.unidade || '');
+        var tag = d == null ? '<i class="n">sem ' + esc(PA) + '</i>' : est ? '<i class="n">= estável</i>' : '<i class="' + (bom ? 'ok' : 'bad') + '">' + (d > 0 ? '▲ ' : '▼ ') + fmt(Math.abs(d), i.casas) + (un === '%' ? ' p.p.' : '') + '</i>';
+        return '<li style="--d:' + (0.5 + k * 0.12).toFixed(2) + 's"><span>' + esc(i.rotulo) + (i.menorMelhor ? '<small>menor é melhor</small>' : '') + '</span><b>' + fmt(i.valor, i.casas) + esc(un) + '</b>' + tag + '</li>';
+      }).join('');
+      L.push({ k: 'indicadores', t: 'w', bg: 'grid', h:
+        '<div class="slide">' +
+        '<div class="eyebrow" ' + rise(.1) + '>Todos os indicadores Gobrax</div>' +
+        '<h2 class="title" ' + rise(.25) + '>' + (comp ? '<em>' + melhorou + ' de ' + comp + '</em> melhoraram' : 'O ' + P + ' em <em>números</em>') + '</h2>' +
+        '<ul class="inds">' + linhas + '</ul>' +
+        '<p class="foot" ' + rise(1.8) + '>Comparação com o ' + PA + ': ▲ subiu, ▼ caiu; verde é melhora, vermelho é piora.</p>' +
+        '</div>' });
+    }
+
+    /* mensagens do dia enviadas aos condutores pelo WhatsApp e a Nota Gobrax de quem recebeu (vem do painel) */
+    var MS = D.mensagens;
+    if (MS && MS.total > 0) {
+      var sr = MS.serie || [], dN = MS.notaIni != null && MS.notaFim != null ? MS.notaFim - MS.notaIni : null;
+      L.push({ k: 'mensagens', t: 'k', bg: 'orbs', h:
+        '<div class="slide">' +
+        '<div class="eyebrow" ' + rise(.1) + '>Mensagens no WhatsApp</div>' +
+        '<p class="big" ' + rise(.3) + '>' + num(MS.total, 0) + '<small>mensagens</small></p>' +
+        '<p class="lead" ' + rise(.7) + '>com a análise do dia, enviadas a <strong>' + fmt(MS.condutores, 0) + ' condutor' + (MS.condutores === 1 ? '' : 'es') + '</strong> ' + EMP + esc(CURTO) + '.</p>' +
+        (sr.length >= 2 ? '<div ' + rise(.9) + '>' + barsSvg(sr) + '</div>' : '') +
+        (dN != null ? '<div class="fromto" ' + rise(1.3) + '><div><small>nota no 1º envio</small>' + fmt(MS.notaIni, 1) + '</div><div class="arrow"></div><div><small>no último envio</small>' + fmt(MS.notaFim, 1) + '</div></div>' : '') +
+        '<p class="foot" ' + rise(1.6) + '>Nota Gobrax: a média de quem recebeu, como estava no dia de cada envio.</p>' +
+        '</div>' });
+    }
+
     if (D.distribuicao) {
       var dv = D.distribuicao.v, tot = dv[0] + dv[1] + dv[2], ct = D.distribuicao.cortes, pct = Math.round((dv[0] + dv[1]) / tot * 100);
       var rt = D.distribuicao.rotulos || ['Excelente', 'Bom', 'Em desenvolvimento'];
-      if (tot > 0) L.push({ t: 'w', bg: 'orbs', h:
+      if (tot > 0) L.push({ k: 'distribuicao', t: 'w', bg: 'orbs', h:
         '<div class="slide">' +
         '<div class="eyebrow" ' + rise(.1) + '>Seus condutores</div>' +
         '<h2 class="title" ' + rise(.25) + '><em>' + num(pct, 0, '%') + '</em> com nota ' + ct[1] + ' ou mais</h2>' +
@@ -441,7 +527,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
       var T = D.top;
       var minis = T.slice(3, 5).map(function (p, k) { return '<li style="--d:' + (1.9 + k * 0.15) + 's"><span>' + (k + 4) + '</span><span>' + esc(p.nome) + '</span><b>' + fmt(p.nota, 1) + '</b></li>'; }).join('');
       function pd(cls, idx, dly) { var p = T[idx]; return '<div class="pd ' + cls + '" style="--d:' + dly + 's"><div class="av">' + esc(initials(p.nome)) + '</div><div class="nm">' + esc(p.nome) + '</div><div class="pt">' + fmt(p.nota, 1) + '</div><div class="col">' + (idx + 1) + '</div></div>'; }
-      L.push({ t: 'k', bg: 'orbs', h:
+      L.push({ k: 'podio', t: 'k', bg: 'orbs', h:
         '<div class="slide">' +
         '<div class="eyebrow" ' + rise(.1) + '>Top condutores do ' + P + '</div>' +
         '<h2 class="title" ' + rise(.25) + '>Quem <em>mais brilhou</em> no volante</h2>' +
@@ -452,7 +538,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
     }
 
     if (D.destaques && D.destaques.length >= 2) {
-      L.push({ t: 'y', bg: 'grid', h:
+      L.push({ k: 'destaques', t: 'y', bg: 'grid', h:
         '<div class="slide">' +
         '<div class="eyebrow" ' + rise(.1) + '>Destaques por categoria</div>' +
         '<h2 class="title" ' + rise(.25) + '>Cada um <em>bom em algo</em></h2>' +
@@ -464,7 +550,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
 
     if (D.evolucao) {
       var ev = D.evolucao, gain = ev.para - ev.de;
-      if (gain > 0) L.push({ t: 'k', bg: 'shock rings', h:
+      if (gain > 0) L.push({ k: 'evolucao', t: 'k', bg: 'shock rings', h:
         '<div class="slide">' +
         '<div class="eyebrow" ' + rise(.1) + '>Maior evolução do ' + P + '</div>' +
         '<h2 class="mega" style="font-size:clamp(2.4rem,15cqw,4.6rem)" ' + rise(.3) + '>' + esc(ev.nome) + '</h2>' +
@@ -476,7 +562,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
 
     if (D.rotas && D.rotas.length) {
       var rl = D.agrupamento || 'Grupo';
-      L.push({ t: 'w', bg: 'route', h:
+      L.push({ k: 'rotas', t: 'w', bg: 'route', h:
         '<div class="slide">' +
         '<div class="eyebrow" ' + rise(.1) + '>Nota média por ' + esc(rl.toLowerCase()) + '</div>' +
         '<h2 class="title" ' + rise(.25) + '>' + esc(D.rotas[0].nome) + ' <em>liderou</em></h2>' +
@@ -488,7 +574,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
 
     if (serie.length >= 3) {
       var tot6 = serie[serie.length - 1].v - serie[0].v, up = vals.every(function (v, k) { return k === 0 || v > vals[k - 1]; });
-      L.push({ t: 'k', bg: 'shock grid', h:
+      L.push({ k: 'serie', t: 'k', bg: 'shock grid', h:
         '<div class="slide">' +
         '<div class="eyebrow" ' + rise(.1) + '>Evolução da nota média</div>' +
         '<h2 class="title" ' + rise(.25) + '>' + (up ? serie.length + ' meses <em>sempre subindo</em>' : 'Os últimos <em>' + serie.length + ' meses</em>') + '</h2>' +
@@ -499,7 +585,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
 
     if (D.atencao) {
       var A = D.atencao, aRef = A.meta != null ? A.meta : A.anterior, aRot = A.meta != null ? 'meta ' + fmt(A.meta, 0) + '%' : '' + PA + ' ' + fmt(A.anterior, 1) + '%';
-      L.push({ t: 'w', bg: 'streak', h:
+      L.push({ k: 'atencao', t: 'w', bg: 'streak', h:
         '<div class="slide">' +
         '<div class="eyebrow" ' + rise(.1) + '>Para o próximo ' + P + '</div>' +
         '<h2 class="title" ' + rise(.25) + '>Um ponto pede <em>atenção</em></h2>' +
@@ -521,6 +607,8 @@ button.btn.ghost { background: transparent; color: var(--fg); }
       '<div class="actions" ' + rise(1.1) + '><button class="btn" data-again type="button">Voltar ao início</button></div>' +
       '<p class="foot" ' + rise(1.4) + '>' + (D.fict ? 'Simulação com dados fictícios. Na versão real, os números vêm da plataforma Gobrax e mudam por cliente.' : 'Dados da plataforma Gobrax, ' + esc(ROT) + '.') + '</p>' +
       '</div>' });
+    /* as telas escolhidas no painel para mandar ao cliente (a abertura e o encerramento sempre vão) */
+    if (D.telas) L = L.filter(function (sl) { return !sl.k || D.telas.indexOf(sl.k) >= 0; });
     return L;
   }
   var SL = buildSlides(DATA);

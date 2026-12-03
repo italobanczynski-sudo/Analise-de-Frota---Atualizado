@@ -22,6 +22,8 @@ type LinkRow_t struct {
 	ComNomes     bool       `db:"com_nomes"`
 	MetaMotor    *float64   `db:"meta_motor"`
 	Diesel       *float64   `db:"diesel"`
+	Telas        *string    `db:"telas"`  // separadas por vírgula; nil = todas
+	Extras       *string    `db:"extras"` // JSON com o que vem do painel (projeto e mensagens)
 	CriadoEm     time.Time  `db:"criado_em"`
 	CriadoPor    *int64     `db:"criado_por"`
 	ExpiraEm     time.Time  `db:"expira_em"`
@@ -49,10 +51,10 @@ func NewRepository() Repository_I {
 	return &Repository_t{Db: dbPostgres.GetPgConn()}
 }
 
-const colunas = `id, token_hash, cliente_id, periodo, com_nomes, meta_motor, diesel, criado_em, criado_por, expira_em, revogado_em, acessos, ultimo_acesso`
+const colunas = `id, token_hash, cliente_id, periodo, com_nomes, meta_motor, diesel, telas, extras, criado_em, criado_por, expira_em, revogado_em, acessos, ultimo_acesso`
 
-const sqlCriar = `INSERT INTO retrospectiva_links (token_hash, cliente_id, periodo, com_nomes, meta_motor, diesel, criado_por, expira_em)
-VALUES (:token_hash, :cliente_id, :periodo, :com_nomes, :meta_motor, :diesel, :criado_por, :expira_em)
+const sqlCriar = `INSERT INTO retrospectiva_links (token_hash, cliente_id, periodo, com_nomes, meta_motor, diesel, telas, extras, criado_por, expira_em)
+VALUES (:token_hash, :cliente_id, :periodo, :com_nomes, :meta_motor, :diesel, :telas, :extras, :criado_por, :expira_em)
 RETURNING ` + colunas
 
 func (r *Repository_t) Criar(ctx context.Context, row LinkRow_t) (LinkRow_t, error) {

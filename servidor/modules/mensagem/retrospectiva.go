@@ -58,6 +58,73 @@ type Retrospectiva_t struct {
 	Destaques    []RetroDestaque_t `json:"destaques"`
 	Evolucao     *RetroEvolucao_t  `json:"evolucao"`
 	Atencao      *RetroAtencao_t   `json:"atencao"`
+	// Indicadores: todos os indicadores Gobrax do período contra o anterior (consumo, Faixa Verde e os percentuais)
+	Indicadores []RetroIndicador_t `json:"indicadores"`
+	// Projeto e Mensagens vêm do painel (a linha de base do projeto e os envios estão lá): só no link do cliente e na
+	// prévia do painel. Telas: as telas escolhidas para mandar ao cliente (vazio = todas).
+	Projeto   *RetroProjeto_t   `json:"projeto,omitempty"`
+	Mensagens *RetroMensagens_t `json:"mensagens,omitempty"`
+	Telas     []string          `json:"telas,omitempty"`
+}
+
+// RetroIndicador_t é um indicador Gobrax da frota no período e no período anterior
+type RetroIndicador_t struct {
+	Chave       string   `json:"chave"`
+	Rotulo      string   `json:"rotulo"`
+	Unidade     string   `json:"unidade"` // "%" ou " km/L"
+	Casas       int      `json:"casas"`
+	Valor       float64  `json:"valor"`
+	Anterior    *float64 `json:"anterior"`
+	MenorMelhor bool     `json:"menorMelhor"`
+}
+
+// RetroProjeto_t é a evolução do cliente desde o início do projeto Gobrax, como a tela Estudo do projeto calcula:
+// a linha de base é o consumo do começo do projeto; a economia é km rodados ÷ km/L da base − litros usados.
+type RetroProjeto_t struct {
+	Inicio        string   `json:"inicio" validate:"omitempty,datetime=2006-01-02"`
+	Base          string   `json:"base" validate:"max=60"` // de quando é a linha de base ("as 4 primeiras semanas")
+	KmlBase       float64  `json:"kmlBase" validate:"gt=0,lt=100"`
+	KmlAtual      *float64 `json:"kmlAtual" validate:"omitempty,gt=0,lt=100"`
+	LitrosPeriodo *float64 `json:"litrosPeriodo" validate:"omitempty,gt=-100000000,lt=100000000"`
+	LitrosTotal   *float64 `json:"litrosTotal" validate:"omitempty,gt=-100000000,lt=100000000"`
+	Reais         *float64 `json:"reais" validate:"omitempty,gt=-1000000000,lt=1000000000"`
+	NotaIni       *float64 `json:"notaIni" validate:"omitempty,min=0,max=100"`
+	MesNotaIni    string   `json:"mesNotaIni" validate:"max=20"`
+	NotaAtual     *float64 `json:"notaAtual" validate:"omitempty,min=0,max=100"`
+	KmDiaIni      *float64 `json:"kmDiaIni" validate:"omitempty,min=0,max=5000"`
+	KmDiaAtual    *float64 `json:"kmDiaAtual" validate:"omitempty,min=0,max=5000"`
+}
+
+// RetroMensagens_t são as mensagens do dia enviadas aos condutores no período e a Nota Gobrax de quem recebeu
+type RetroMensagens_t struct {
+	Total      int                 `json:"total" validate:"min=0,max=1000000"`
+	Condutores int                 `json:"condutores" validate:"min=0,max=100000"`
+	NotaIni    *float64            `json:"notaIni" validate:"omitempty,min=0,max=100"`
+	NotaFim    *float64            `json:"notaFim" validate:"omitempty,min=0,max=100"`
+	Serie      []RetroEnvioPonto_t `json:"serie" validate:"max=62,dive"`
+}
+
+// RetroEnvioPonto_t é um dia (retrospectiva mensal) ou um mês: quantas mensagens saíram e a nota média de quem recebeu
+type RetroEnvioPonto_t struct {
+	M string   `json:"m" validate:"max=12"`
+	N int      `json:"n" validate:"min=0,max=100000"`
+	V *float64 `json:"v" validate:"omitempty,min=0,max=100"`
+}
+
+// TelasRetro: as telas que dá para escolher ao mandar ao cliente (a abertura e o encerramento sempre vão)
+var TelasRetro = []string{"km", "nota", "projeto", "faixaVerde", "diesel", "indicadores", "mlp", "mensagens", "distribuicao",
+	"podio", "destaques", "evolucao", "serie", "atencao"}
+
+var ErrTelaRetro = errors.New("tela da retrospectiva desconhecida")
+
+// TelaRetroValida diz se a chave é uma das telas da retrospectiva
+func TelaRetroValida(k string) bool {
+	for _, t := range TelasRetro {
+		if t == k {
+			return true
+		}
+	}
+	return false
 }
 
 type RetroNota_t struct {
@@ -184,14 +251,15 @@ func (m *mensagem_t) Retrospectiva(ctx context.Context, clienteID int64, cliente
 func MontarRetrospectiva(cliente, ref string, veic, mot []diario.Registro_t, prem map[string][]premiacao.Premiacao_t) Retrospectiva_t {
 	per, ok := PeriodoRetro(ref)
 	if !ok {
-		return Retrospectiva_t{Cliente: strings.TrimSpace(cliente), MesRef: ref, Top: []RetroNome_t{}, Destaques: []RetroDestaque_t{}}
+		return Retrospectiva_t{Cliente: strings.TrimSpace(cliente), MesRef: ref, Top: []RetroNome_t{}, Destaques: []RetroDestaque_t{}, Indicadores: []RetroIndicador_t{}}
 	}
 	ant := per.Anterior()
 	ini, fim, antIni, antFim := per.Ini, per.Fim, ant.Ini, ant.Fim
 	// km mínimo para pódio, destaques e maior evolução: o do mês vezes os meses do período
 	kmMin := float64(KmMinRetro * len(per.Meses))
 	notas, notasAnt := notasPeriodo(prem, per.Meses), notasPeriodo(prem, ant.Meses)
-	r := Retrospectiva_t{Cliente: strings.TrimSpace(cliente), MesRef: per.Ref, Ano: per.Ano, Tipo: per.Tipo, Top: []RetroNome_t{}, Destaques: []RetroDestaque_t{}}
+	r := Retrospectiva_t{Cliente: strings.TrimSpace(cliente), MesRef: per.Ref, Ano: per.Ano, Tipo: per.Tipo, Top: []RetroNome_t{}, Destaques: []RetroDestaque_t{},
+		Indicadores: []RetroIndicador_t{}}
 	r.Mes, r.Periodo, r.Rotulo, r.Prep, r.Curto = per.textos()
 
 	var hoje, antes []diario.Registro_t
@@ -239,6 +307,20 @@ func MontarRetrospectiva(cliente, ref string, veic, mot []diario.Registro_t, pre
 	r.Embalo = ind(indicador("embalo"))
 	if v := agregar(hoje, kml); v != nil {
 		r.Consumo = &RetroConsumo_t{KmlAtual: *v, KmlAnterior: agregar(antes, kml)}
+	}
+
+	// todos os indicadores Gobrax: consumo, Faixa Verde e os percentuais da mensagem do dia
+	for _, i := range append([]indicador_t{kml, faixaVerde}, indicadores...) {
+		v := agregar(hoje, i)
+		if v == nil {
+			continue
+		}
+		un := i.unidade
+		if i.razao {
+			un = " km/L"
+		}
+		r.Indicadores = append(r.Indicadores, RetroIndicador_t{Chave: i.chave, Rotulo: i.rotulo, Unidade: un, Casas: i.casas, Valor: *v,
+			Anterior: agregar(antes, i), MenorMelhor: i.melhor < 0})
 	}
 
 	// distribuição das notas do mês nas faixas da Nota Gobrax

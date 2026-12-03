@@ -13,6 +13,7 @@ import (
 	mwretro "analisefrota/api/middleware/retrospectiva"
 	"analisefrota/api/web"
 	"analisefrota/common/utils"
+	"analisefrota/modules/mensagem"
 	"analisefrota/modules/retrolink"
 )
 
@@ -25,6 +26,11 @@ type LinkRequest struct {
 	ComNomes  *bool    `json:"com_nomes"`
 	MetaMotor *float64 `json:"meta_motor" validate:"omitempty,min=0,max=100"`
 	Diesel    *float64 `json:"diesel" validate:"omitempty,min=0,max=100"`
+	// Telas: as telas escolhidas para o cliente (ausente = todas)
+	Telas []string `json:"telas" validate:"omitempty,max=20,dive,max=20"`
+	// Projeto e Mensagens: o que o painel calcula (evolução desde o início do projeto e mensagens enviadas)
+	Projeto   *mensagem.RetroProjeto_t   `json:"projeto"`
+	Mensagens *mensagem.RetroMensagens_t `json:"mensagens"`
 }
 
 // CriarLink: POST /api/v1/clientes/:id/retrospectiva/links {"periodo", "dias", "com_nomes", "meta_motor", "diesel"}
@@ -35,11 +41,13 @@ func CriarLink(c *gin.Context) {
 	}
 	var req LinkRequest
 	if err := c.ShouldBindJSON(&req); err != nil || utils.ValidateStruct(req) != nil {
-		controller.RetFail(c, "envie o periodo (AAAA-MM, AAAA-T1 a T4, AAAA-S1 ou S2, ou AAAA), a validade em dias (1 a 90) e, se quiser, com_nomes, meta_motor e diesel")
+		controller.RetFail(c, "envie o periodo (AAAA-MM, AAAA-T1 a T4, AAAA-S1 ou S2, ou AAAA), a validade em dias (1 a 90) e, se quiser, com_nomes, meta_motor, diesel, telas, projeto e mensagens")
 		return
 	}
 	comNomes := req.ComNomes == nil || *req.ComNomes
-	controller.Response(c, mwretro.Link_t{ClienteID: id, UsuarioID: controller.UsuarioLogado(c).ID}.Criar(c.Request.Context(), req.Periodo, req.Dias, comNomes, req.MetaMotor, req.Diesel))
+	controller.Response(c, mwretro.Link_t{ClienteID: id, UsuarioID: controller.UsuarioLogado(c).ID}.Criar(c.Request.Context(), mwretro.Opcoes_t{
+		Periodo: req.Periodo, Dias: req.Dias, ComNomes: comNomes, MetaMotor: req.MetaMotor, Diesel: req.Diesel,
+		Telas: req.Telas, Projeto: req.Projeto, Mensagens: req.Mensagens}))
 }
 
 // Links: GET /api/v1/clientes/:id/retrospectiva/links — os links gerados (sem o token), com validade e acessos

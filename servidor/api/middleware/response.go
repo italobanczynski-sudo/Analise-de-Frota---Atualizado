@@ -43,6 +43,7 @@ var (
 		usuario.ErrCodigoInvalido, base.ErrColecao, base.ErrID, base.ErrDados, base.ErrGrande,
 		mensagem.ErrDiaFuturo, mensagem.ErrMotoristaSemDia, mensagem.ErrTelefone, mensagem.ErrSemMotorista,
 		mensagem.ErrGestorNome, mensagem.ErrGestorTelefone, mensagem.ErrGestorSecao, mensagem.ErrGestorFrequencia, mensagem.ErrMesRetro, retrolink.ErrPeriodo, retrolink.ErrDias,
+		mensagem.ErrTelaRetro, retrolink.ErrTelas, retrolink.ErrExtras,
 		trajeto.ErrPlaca, trajeto.ErrDia, trajeto.ErrDiaFuturo, trajeto.ErrDiaAntigo, trajeto.ErrHoras, trajeto.ErrPlacas,
 	}
 	errosNaoAutenticado = []error{usuario.ErrLogin, sessao.ErrSessaoInvalida, ErrMuitasTentativas}

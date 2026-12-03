@@ -97,7 +97,15 @@ function varredura(rotas, longo) {
   }, function () { location.hash = '#/retro'; }, function () {}, function () {}, function () {
     var t = (document.getElementById('view') || {}).innerText || '', f = document.getElementById('retro-frame'), sd = f ? f.getAttribute('srcdoc') || '' : '';
     rel.push({ r: 'retrospectiva · dados do cliente', len: t.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [],
-      falhou: !/Com os dados do cliente/.test(t) || !/182\.345 km/.test(t) || !/"fict":false/.test(sd) || !/"meta":10/.test(sd) || !/"diesel":/.test(sd) || !/^<!doctype html>/.test(sd) });
+      falhou: !/Com os dados do cliente/.test(t) || !/182\.345 km/.test(t) || !/"fict":false/.test(sd) || !/"meta":10/.test(sd) || !/"diesel":/.test(sd) || !/^<!doctype html>/.test(sd)
+        || !/O que mandar ao cliente/.test(t) || !/Todos os indicadores Gobrax/.test(t) || !/"indicadores":\[/.test(sd) || /"telas":/.test(sd) });
+    // desmarcar uma tela: a prévia passa a levar a lista das escolhidas
+    var cb = document.querySelector('[data-act=retro-tela][data-v=podio]'); if (cb) cb.click(); else erros.push('HARNESS sem a caixa do pódio');
+  }, function () {}, function () {}, function () {
+    var f = document.getElementById('retro-frame'), sd = f ? f.getAttribute('srcdoc') || '' : '';
+    rel.push({ r: 'retrospectiva · escolher telas', len: sd.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [],
+      falhou: !/"telas":\["km","nota"/.test(sd) || /"telas":\[[^\]]*"podio"/.test(sd) });
+    var cb = document.querySelector('[data-act=retro-telas][data-v="1"]'); if (cb) cb.click(); else erros.push('HARNESS sem Marcar tudo');
     var b = document.querySelector('[data-act=retro-mes][data-v="-1"]'); if (b) b.click(); else erros.push('HARNESS sem botão Mês anterior');
   }, function () {}, function () {}, function () {
     // a tela animada dentro do iframe não monta no tempo virtual do Chrome sem janela (iframe criado depois do
@@ -287,7 +295,11 @@ function retroTeste(ref) {
     top: [{ nome: 'Ana S.', nota: 92.1 }, { nome: 'Bruno L.', nota: 88 }, { nome: 'Carla D.', nota: 85.5 }, { nome: 'Davi M.', nota: 80 }],
     destaques: [{ k: 'Mais econômico', v: 3.01, d: 2, suf: ' km/l', nome: 'Ana S.' }, { k: 'Mais quilômetros', v: 21000, d: 0, suf: ' km', nome: 'Bruno L.' }],
     evolucao: { nome: 'Carla D.', de: 70, para: 85.5 },
-    atencao: { indicador: 'Excesso de Velocidade', valor: 3.2, anterior: 1.1, menorMelhor: true, escala: 5, condutores: 2, pct: 80 } };
+    atencao: { indicador: 'Excesso de Velocidade', valor: 3.2, anterior: 1.1, menorMelhor: true, escala: 5, condutores: 2, pct: 80 },
+    indicadores: [{ chave: 'kml', rotulo: 'Média de consumo', unidade: ' km/L', casas: 2, valor: 2.71, anterior: 2.6, menorMelhor: false },
+      { chave: 'faixa_verde', rotulo: 'Faixa Verde', unidade: '%', casas: 1, valor: 58.3, anterior: null, menorMelhor: false },
+      { chave: 'motor_ocioso', rotulo: 'Motor Ligado Parado', unidade: '%', casas: 1, valor: 12.4, anterior: 14.1, menorMelhor: true },
+      { chave: 'tempo_excesso_velocidade', rotulo: 'Excesso de Velocidade', unidade: '%', casas: 1, valor: 3.2, anterior: 1.1, menorMelhor: true }] };
 }
 function servidor(html) {
   const base = dadosServidor();
@@ -602,8 +614,13 @@ async function retrospectiva(tmp) {
   const minimo = { fict: false, cliente: 'Cliente Mínimo', mes: 'Outubro', ano: 2026, veiculos: 1, condutores: 1, km: 900, nota: null, faixaVerde: null,
     consumo: { kmlAtual: 2.2, kmlAnterior: null }, mlp: { valor: 9, anterior: null }, embalo: null, distribuicao: null, top: [], destaques: [], evolucao: null, atencao: null };
   let falhas = 0;
-  const completa = (ref) => Object.assign(retroTeste(ref), { mlp: { valor: 12.4, anterior: 14.1, meta: 10 }, consumo: { kmlAtual: 2.71, kmlAnterior: 2.6, diesel: 6.2 } });
-  for (const [nome, d, minTelas] of [['completa', completa('2026-11'), 12], ['mínima', minimo, 4], ['trimestral', completa('2026-T3'), 12]]) {
+  // projeto e mensagens: o que o painel calcula e manda junto (retroProjeto e retroMensagens em views_e.js)
+  const extras = { projeto: { inicio: '2026-06-02', base: 'primeiras 4 semanas do projeto, de 02/06 a 29/06', kmlBase: 2.41, kmlAtual: 2.71, litrosPeriodo: 7400, litrosTotal: 31250, reais: 193750, notaIni: 61.2, mesNotaIni: 'jun 2026', notaAtual: 71.4, kmDiaIni: 410, kmDiaAtual: 436 },
+    mensagens: { total: 212, condutores: 9, notaIni: 66.1, notaFim: 71.2, serie: [{ m: '01/11', n: 7, v: 66.1 }, { m: '02/11', n: 0, v: null }, { m: '03/11', n: 8, v: 68 }, { m: '04/11', n: 9, v: 71.2 }] } };
+  const completa = (ref) => Object.assign(retroTeste(ref), { mlp: { valor: 12.4, anterior: 14.1, meta: 10 }, consumo: { kmlAtual: 2.71, kmlAnterior: 2.6, diesel: 6.2 } }, extras);
+  // escolhidas no painel: só a nota e o projeto (mais a abertura e o encerramento)
+  const algumas = Object.assign(completa('2026-11'), { telas: ['nota', 'projeto'] });
+  for (const [nome, d, minTelas, maxTelas] of [['completa', completa('2026-11'), 16], ['mínima', minimo, 4], ['trimestral', completa('2026-T3'), 16], ['só algumas telas', algumas, 4, 4]]) {
     const espia = '<script>window.__erros=[];addEventListener("error",function(e){__erros.push(e.message)});setTimeout(function(){var p=document.createElement("pre");p.id="relretro";' +
       'var tx=document.getElementById("scroll").innerText;p.textContent=JSON.stringify({telas:document.querySelectorAll("section.sl").length,erros:__erros,ruim:(tx.match(/NaN|undefined|Infinity|null/g)||[]).length,mes:/mês/i.test(tx)});document.body.appendChild(p)},3000)<\/script>';
     const html = '<!doctype html><meta charset="utf-8">' + espia + tpl.replace(/\/\*RETRO_DATA_START\*\/[\s\S]*?\/\*RETRO_DATA_END\*\//, () => '/*RETRO_DATA_START*/' + JSON.stringify(d) + '/*RETRO_DATA_END*/');
@@ -612,7 +629,7 @@ async function retrospectiva(tmp) {
     const dom = await chromeDom('file:///' + arq.replace(/\\/g, '/'));
     const m = dom.match(/<pre id="relretro">([\s\S]*?)<\/pre>/), r = m ? JSON.parse(decod(m[1])) : null;
     // no trimestral nenhum texto pode falar em "mês"
-    const ruim = !r || r.erros.length || r.ruim || r.telas < minTelas || (d.tipo === 'trimestral' && r.mes);
+    const ruim = !r || r.erros.length || r.ruim || r.telas < minTelas || (maxTelas && r.telas > maxTelas) || (d.tipo === 'trimestral' && r.mes);
     console.log(`${ruim ? 'XX' : 'ok'}  retrospectiva ${nome}: ${r ? r.telas + ' telas' + (r.erros.length ? ', erros ' + r.erros.join('; ') : '') + (r.ruim ? ', ' + r.ruim + ' NaN/undefined/null' : '') : 'não montou'}`);
     falhas += ruim ? 1 : 0;
   }

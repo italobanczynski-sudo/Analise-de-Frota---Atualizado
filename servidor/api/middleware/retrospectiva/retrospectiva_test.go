@@ -44,3 +44,16 @@ func TestParaOClienteComNomes(t *testing.T) {
 		t.Error("sem meta e com diesel zero não deveria preencher")
 	}
 }
+
+func TestParaOClienteTelasEExtras(t *testing.T) {
+	r := ParaOCliente(base(), retrolink.Link_t{ComNomes: true, Telas: []string{"nota", "projeto"},
+		Extras: `{"projeto":{"kmlBase":2.4,"litrosTotal":1200},"mensagens":{"total":30,"condutores":10,"serie":[]}}`})
+	if len(r.Telas) != 2 || r.Projeto == nil || r.Projeto.KmlBase != 2.4 || *r.Projeto.LitrosTotal != 1200 || r.Mensagens == nil || r.Mensagens.Total != 30 {
+		t.Errorf("telas e extras do link: %+v %+v %+v", r.Telas, r.Projeto, r.Mensagens)
+	}
+	// extras ilegíveis não derrubam a página: ficam de fora
+	r = ParaOCliente(base(), retrolink.Link_t{ComNomes: true, Extras: `{quebrado`})
+	if r.Projeto != nil || r.Mensagens != nil || len(r.Telas) != 0 {
+		t.Errorf("extras ilegíveis: %+v %+v", r.Projeto, r.Mensagens)
+	}
+}

@@ -109,7 +109,7 @@ function loadExtras(cid,force){
   }
   if(!REAL.msgs[cid]&&!REAL.busy['msg'+cid]){REAL.busy['msg'+cid]=1;
     Gobrax.api.getSent(cid).then(d=>{REAL.msgs[cid]=d||[]}).catch(()=>{REAL.msgs[cid]=[]})
-      .finally(()=>{REAL.busy['msg'+cid]=0;if(S.client===cid&&(CUR_ROUTE==='gestores'||CUR_ROUTE==='motoristas'&&S.u.drvTab==='mensagens'))softRender()})}
+      .finally(()=>{REAL.busy['msg'+cid]=0;if(S.client===cid&&(CUR_ROUTE==='gestores'||CUR_ROUTE==='retro'||CUR_ROUTE==='motoristas'&&S.u.drvTab==='mensagens'))softRender()})}
   if(!REAL.phones[cid]&&!REAL.busy['ph'+cid]){REAL.busy['ph'+cid]=1;
     Gobrax.api.getPhones(cid).then(list=>{(list||[]).forEach(c=>{if(!c.telefone)return;const p=f.drvPlate[nkey(c.motorista)];if(p&&f.byId[p]&&!f.byId[p].phone)f.byId[p].phone=c.telefone;const df=DB.fleets[cid+DRV_SUF],dv=df&&df.byId[df.drvPlate[nkey(c.motorista)]];if(dv&&!dv.phone)dv.phone=c.telefone})})
       .catch(()=>{}).finally(()=>{REAL.phones[cid]=true;REAL.busy['ph'+cid]=0})}
@@ -296,6 +296,8 @@ const ACT={
   'retro-tipo':el=>{S.u.retroTipo=el.dataset.v;RLINK_NOVO=null;go()},
   'retro-mes':el=>{const {tipo,ref,ult}=retroRef(),m=addRetro(ref,+el.dataset.v);S.u.retroRefs[tipo]=m>ult?ult:m;RLINK_NOVO=null;go()},
   'retro-link':el=>retroGerarLink(el),
+  'retro-tela':el=>{const s=new Set(retroTelasSel());if(el.checked)s.add(el.dataset.v);else s.delete(el.dataset.v);S.u.retroTelas=RETRO_TELAS.map(([k])=>k).filter(k=>s.has(k));RLINK_NOVO=null;go()},
+  'retro-telas':el=>{S.u.retroTelas=el.dataset.v==='1'?null:[];RLINK_NOVO=null;go()},
   'retro-copiar':()=>retroCopiarLink(),
   'retro-revogar':el=>retroRevogarLink(el),
   'retro-full':()=>{const f=$('#retro-frame');if(f&&f.requestFullscreen)f.requestFullscreen().catch(()=>toast('O navegador não deixou abrir em tela cheia.'))},

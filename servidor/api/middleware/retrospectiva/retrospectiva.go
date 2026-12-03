@@ -4,7 +4,9 @@ package retrospectiva
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log"
 	"time"
 
 	"analisefrota/api/middleware"
@@ -20,16 +22,48 @@ type Link_t struct {
 	UsuarioID int64
 }
 
+// Opcoes_t é o que se escolhe no painel ao gerar o link
+type Opcoes_t struct {
+	Periodo   string
+	Dias      int
+	ComNomes  bool
+	MetaMotor *float64
+	Diesel    *float64
+	Telas     []string // nil = todas
+	Projeto   *modmensagem.RetroProjeto_t
+	Mensagens *modmensagem.RetroMensagens_t
+}
+
+// extrasLink_t é o JSON guardado no link com o que vem do painel
+type extrasLink_t struct {
+	Projeto   *modmensagem.RetroProjeto_t   `json:"projeto,omitempty"`
+	Mensagens *modmensagem.RetroMensagens_t `json:"mensagens,omitempty"`
+}
+
 // Criar gera o link (o token só aparece nesta resposta) de um período já fechado
-func (l Link_t) Criar(ctx context.Context, periodo string, dias int, comNomes bool, metaMotor, diesel *float64) *middleware.Response_t {
+func (l Link_t) Criar(ctx context.Context, o Opcoes_t) *middleware.Response_t {
+	periodo := o.Periodo
+	for _, t := range o.Telas {
+		if !modmensagem.TelaRetroValida(t) {
+			return middleware.RetErro(fmt.Errorf("%w: %q", modmensagem.ErrTelaRetro, t))
+		}
+	}
+	extras := ""
+	if o.Projeto != nil || o.Mensagens != nil {
+		j, err := json.Marshal(extrasLink_t{Projeto: o.Projeto, Mensagens: o.Mensagens})
+		if err != nil {
+			return middleware.RetErro(err)
+		}
+		extras = string(j)
+	}
 	if _, err := modcliente.NewCliente().Buscar(ctx, l.ClienteID); err != nil {
 		return middleware.RetErro(err)
 	}
 	if p, ok := modmensagem.PeriodoRetro(periodo); ok && !p.Fechado(utils.DiaBR(time.Now())) {
 		return middleware.RetErro(modmensagem.ErrMesRetro)
 	}
-	r, err := retrolink.NewRetrolink().Criar(ctx, retrolink.Novo_t{ClienteID: l.ClienteID, Periodo: periodo, Dias: dias, ComNomes: comNomes,
-		MetaMotor: metaMotor, Diesel: diesel, UsuarioID: l.UsuarioID})
+	r, err := retrolink.NewRetrolink().Criar(ctx, retrolink.Novo_t{ClienteID: l.ClienteID, Periodo: periodo, Dias: o.Dias, ComNomes: o.ComNomes,
+		MetaMotor: o.MetaMotor, Diesel: o.Diesel, Telas: o.Telas, Extras: extras, UsuarioID: l.UsuarioID})
 	if err != nil {
 		return middleware.RetErro(err)
 	}
@@ -73,10 +107,22 @@ func Publica(ctx context.Context, token string) (modmensagem.Retrospectiva_t, er
 	return ParaOCliente(r, l), nil
 }
 
-// ParaOCliente aplica as escolhas do link: a meta de motor ligado parado e o diesel das Regras e, sem nomes,
-// troca cada condutor por "Condutor 1", "Condutor 2"... (o mesmo condutor fica com o mesmo número em todas as telas)
+// ParaOCliente aplica as escolhas do link: as telas escolhidas, o que veio do painel (projeto e mensagens), a meta
+// de motor ligado parado e o diesel das Regras e, sem nomes, troca cada condutor por "Condutor 1", "Condutor 2"...
+// (o mesmo condutor fica com o mesmo número em todas as telas)
 func ParaOCliente(r modmensagem.Retrospectiva_t, l retrolink.Link_t) modmensagem.Retrospectiva_t {
 	r.Fict = false
+	if len(l.Telas) > 0 {
+		r.Telas = l.Telas
+	}
+	if l.Extras != "" {
+		var x extrasLink_t
+		if err := json.Unmarshal([]byte(l.Extras), &x); err != nil {
+			log.Printf("retrospectiva: extras do link %d ilegíveis: %v", l.ID, err)
+		} else {
+			r.Projeto, r.Mensagens = x.Projeto, x.Mensagens
+		}
+	}
 	if r.Mlp != nil && l.MetaMotor != nil {
 		mlp := *r.Mlp
 		mlp.Meta = l.MetaMotor

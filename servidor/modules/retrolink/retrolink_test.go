@@ -139,3 +139,32 @@ func TestLinkComEscolhaInvalida(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkGuardaTelasEExtras(t *testing.T) {
+	ctx := context.Background()
+	agora := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	s := NewRetrolinkCom(&repoFalso{}, func() time.Time { return agora })
+	l, err := s.Criar(ctx, Novo_t{ClienteID: 1, Periodo: "2026-11", Telas: []string{"nota", "projeto"}, Extras: `{"projeto":{"kmlBase":2.4}}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.Abrir(ctx, l.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Telas) != 2 || a.Telas[0] != "nota" || a.Telas[1] != "projeto" || a.Extras != `{"projeto":{"kmlBase":2.4}}` {
+		t.Errorf("telas e extras: %+v %q", a.Telas, a.Extras)
+	}
+	// sem escolher: todas as telas (lista vazia) e nada do painel
+	l2, _ := s.Criar(ctx, Novo_t{ClienteID: 1, Periodo: "2026-11"})
+	if a2, _ := s.Abrir(ctx, l2.Token); len(a2.Telas) != 0 || a2.Extras != "" {
+		t.Errorf("link sem escolha: %+v %q", a2.Telas, a2.Extras)
+	}
+	if _, err := s.Criar(ctx, Novo_t{ClienteID: 1, Periodo: "2026-11", Telas: []string{}}); !errors.Is(err, ErrTelas) {
+		t.Errorf("nenhuma tela: esperava ErrTelas, veio %v", err)
+	}
+	grande := make([]byte, ExtrasMax+1)
+	if _, err := s.Criar(ctx, Novo_t{ClienteID: 1, Periodo: "2026-11", Extras: string(grande)}); !errors.Is(err, ErrExtras) {
+		t.Errorf("extras grande demais: esperava ErrExtras, veio %v", err)
+	}
+}

@@ -53,6 +53,21 @@ func TestMontarRetrospectivaDoMes(t *testing.T) {
 	require.Equal(t, 8.0, *r.Mlp.Anterior)
 	require.Equal(t, 2.5, r.Consumo.KmlAtual)
 
+	// todos os indicadores Gobrax: consumo e Faixa Verde primeiro, depois os percentuais da mensagem do dia
+	require.Equal(t, "kml", r.Indicadores[0].Chave)
+	require.Equal(t, " km/L", r.Indicadores[0].Unidade)
+	require.Equal(t, 2.5, r.Indicadores[0].Valor)
+	require.Equal(t, "faixa_verde", r.Indicadores[1].Chave)
+	porChave := map[string]mensagem.RetroIndicador_t{}
+	for _, i := range r.Indicadores {
+		porChave[i.Chave] = i
+	}
+	require.Equal(t, 15.0, porChave["motor_ocioso"].Valor)
+	require.Equal(t, 8.0, *porChave["motor_ocioso"].Anterior)
+	require.True(t, porChave["motor_ocioso"].MenorMelhor)
+	require.False(t, porChave["inicio_faixa_verde"].MenorMelhor)
+	require.Equal(t, "Início de Faixa Verde", porChave["inicio_faixa_verde"].Rotulo)
+
 	// pódio e destaques só com 1.500 km no mês: Bruno fica de fora
 	require.Equal(t, []mensagem.RetroNome_t{{Nome: "Ana S.", Nota: 85}, {Nome: "Carla D.", Nota: 60}}, r.Top)
 	require.Equal(t, &mensagem.RetroEvolucao_t{Nome: "Ana S.", De: 70, Para: 85}, r.Evolucao)

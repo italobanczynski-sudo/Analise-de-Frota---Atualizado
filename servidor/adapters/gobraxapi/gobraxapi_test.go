@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -181,6 +182,39 @@ func (s *GobraxAPISuite) TestPausaEntreChamadasRespeitaOCancelamento() {
 	_, err = api.Estatisticas(ctx, "tk", time.Now(), time.Now())
 	s.ErrorIs(err, context.DeadlineExceeded)
 }
+
+// a espera que a API pede a um cliente (429 da performance, ~75 s) não pode segurar a busca dos outros clientes
+func (s *GobraxAPISuite) TestEsperaDoLimiteDeUmTokenNaoTravaOsOutros() {
+	var mu sync.Mutex
+	pediuA := 0
+	s.handler = func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer a" {
+			mu.Lock()
+			pediuA++
+			n := pediuA
+			mu.Unlock()
+			if n == 1 {
+				w.Header().Set("Retry-After", "2")
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}
+	fimA := make(chan error, 1)
+	go func() {
+		_, err := s.api.Performance(context.Background(), "a", time.Now(), time.Now())
+		fimA <- err
+	}()
+	time.Sleep(200 * time.Millisecond) // "a" já está esperando o 429
+	inicio := time.Now()
+	_, err := s.api.Performance(context.Background(), "b", time.Now(), time.Now())
+	s.Require().NoError(err)
+	s.Less(time.Since(inicio), time.Second, "o outro cliente não espera o limite do primeiro")
+	s.NoError(<-fimA)
+	s.Equal(2, pediuA, "o primeiro repete depois da espera")
+}
+
 func (s *GobraxAPISuite) posicoes() gobraxapi.Posicoes_I {
 	return gobraxapi.NewPosicoesCom(s.srv.URL+"/api/", s.srv.Client(), 0)
 }

@@ -70,12 +70,15 @@ type Client_t struct {
 	http      *http.Client
 	base      string
 	intervalo time.Duration
-	mu        sync.Mutex // uma chamada por vez: a API aceita rajada de 10 e depois 1 por segundo
+	mu        sync.Mutex // protege livreEm, bloqueio e filas (nunca fica preso durante a chamada nem na espera do 429)
 	// caminho + token → até quando a API pediu para não chamar (429 com espera longa). O limite é de cada token:
 	// a pausa pedida para um cliente não pode travar a busca dos outros.
 	bloqueio map[string]time.Time
-	livreEm  time.Time // próxima chamada só depois disto (pausa entre chamadas, também depois de erro ou 404)
-	agora    func() time.Time
+	livreEm  time.Time // próxima chamada só começa depois disto (pausa curta entre chamadas, para todos os tokens)
+	// fila de cada token: as chamadas de um mesmo cliente seguem uma por vez (com a espera do 429 dentro), mas a
+	// espera de ~75 s que a performance pede a um cliente não segura a busca dos outros clientes
+	filas map[string]*sync.Mutex
+	agora func() time.Time
 }
 
 // chaveBloqueio identifica o caminho de um token sem guardar o token em si
@@ -84,18 +87,45 @@ func chaveBloqueio(caminho, token string) string {
 	return caminho + "|" + hex.EncodeToString(h[:8])
 }
 
-// esperarVez segura a chamada até passar a pausa desde a resposta anterior (respeita o cancelamento)
+// esperarVez segura a chamada até passar a pausa desde o começo da anterior (de qualquer token) e já reserva a vez
 func (c *Client_t) esperarVez(ctx context.Context) error {
-	espera := time.Until(c.livreEm)
-	if espera <= 0 {
-		return nil
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if espera := time.Until(c.livreEm); espera > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(espera):
+		}
 	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(espera):
-		return nil
+	c.livreEm = time.Now().Add(c.intervalo)
+	return nil
+}
+
+// filaDoToken devolve a fila das chamadas de um token (criada na primeira vez)
+func (c *Client_t) filaDoToken(token string) *sync.Mutex {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k := chaveBloqueio("", token)
+	f, ok := c.filas[k]
+	if !ok {
+		f = &sync.Mutex{}
+		c.filas[k] = f
 	}
+	return f
+}
+
+func (c *Client_t) bloqueado(chave string) (time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ate, ok := c.bloqueio[chave]
+	return ate, ok && c.agora().Before(ate)
+}
+
+func (c *Client_t) bloquear(chave string, ate time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.bloqueio[chave] = ate
 }
 
 // segundosRetryAfter lê o Retry-After em segundos ou como data HTTP; sem valor válido, 1 s
@@ -125,15 +155,16 @@ func NewClient() Client_I {
 
 // NewClientCom monta um cliente com base e HTTP próprios (usado nos testes)
 func NewClientCom(base string, hc *http.Client, intervalo time.Duration) Client_I {
-	return &Client_t{http: hc, base: base, intervalo: intervalo, bloqueio: map[string]time.Time{}, agora: time.Now}
+	return &Client_t{http: hc, base: base, intervalo: intervalo, bloqueio: map[string]time.Time{}, filas: map[string]*sync.Mutex{}, agora: time.Now}
 }
 
 // get faz o GET autenticado e decodifica a resposta em destino; repete quando a API pede para esperar (429)
 func (c *Client_t) get(ctx context.Context, caminho string, params url.Values, token string, destino any) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	fila := c.filaDoToken(token)
+	fila.Lock()
+	defer fila.Unlock()
 	chave := chaveBloqueio(caminho, token)
-	if ate, ok := c.bloqueio[chave]; ok && c.agora().Before(ate) {
+	if ate, ok := c.bloqueado(chave); ok {
 		return ErroLimite_t{Caminho: caminho, Ate: ate}
 	}
 	for tentativa := 0; ; tentativa++ {
@@ -147,8 +178,6 @@ func (c *Client_t) get(ctx context.Context, caminho string, params url.Values, t
 		req.Header.Set("Authorization", "Bearer "+token)
 		inicio := time.Now()
 		resp, err := c.http.Do(req)
-		// a pausa vale depois de qualquer resposta: dias sem dado (404) em sequência também contam no limite de 10/s
-		c.livreEm = time.Now().Add(c.intervalo)
 		if err != nil {
 			logrus.Warnf("gobraxapi: %s %s: sem resposta em %s: %v", caminho, params.Get("startDate"), time.Since(inicio).Round(time.Millisecond), err)
 			return fmt.Errorf("sem resposta da API: %w", err)
@@ -162,7 +191,7 @@ func (c *Client_t) get(ctx context.Context, caminho string, params url.Values, t
 			logrus.Warnf("gobraxapi: %s: limite de uso (429), a API pediu %ds de espera (tentativa %d de 8)", caminho, espera, tentativa+1)
 			if time.Duration(espera)*time.Second > esperaMaxima {
 				ate := c.agora().Add(time.Duration(espera) * time.Second)
-				c.bloqueio[chave] = ate
+				c.bloquear(chave, ate)
 				return ErroLimite_t{Caminho: caminho, Ate: ate}
 			}
 			select {

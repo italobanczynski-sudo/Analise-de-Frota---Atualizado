@@ -2529,7 +2529,7 @@ function vOverview(C){
   const k=kpiCard;
   const kpis=[
     k('Média de consumo',count(cur.kmpl,2)+'<small>km/l</small>',dl(pc(cur.kmpl,prev.kmpl),true),'vs '+(S.compare==='mes'?'mesmos dias do mês anterior':'período anterior'),'fuel'),
-    k(ec.money!=null&&ec.money<0?'Diesel gasto a mais':'Diesel economizado',ec.money!=null?count(Math.abs(ec.money),0,'R$ '):'sem dado',ec.lit!=null?`<span class="dl ${ec.lit>=0?'good':'bad'}">${fmt.n(Math.abs(ec.lit),0)} L</span>`:'',`vs. linha de base do projeto ${confBadge(C)}`,'dollar'),
+    evoCard(C),
     k('Km por dia trabalhado',count(cur.kmDay,0)+'<small>km</small>',dl(pc(cur.kmDay,prev.kmDay),true),'vs anterior','route'),
     k('Frota ativa',count(cur.active,0)+`<small>de ${cur.total}</small>`,`<span class="dl ${C.eq.semTransmitir.length?'bad':'good'}">${C.eq.semTransmitir.length} sem transmitir</span>`,'nenhum dado nos últimos 3 dias','truck')
   ].join('');
@@ -2720,9 +2720,20 @@ function confTable(C){
   ${r('Veículos com dado',fmt.n(f.active,0),fmt.n(cur.active,0))}
   ${r('Km de veículos que também rodaram na base','',c.mix!=null?fmt.n(c.mix,0)+'%':'sem dado')}</tbody></table>`;
 }
-function confBadge(C){
-  const c=C.conf;const av=c.avisos.length?`<ul>${c.avisos.map(a=>`<li>${esc(a)}</li>`).join('')}</ul>`:'<p>Nenhum aviso: base e período atual são comparáveis.</p>';
-  return`<span class="badge ${CONF_CLS[c.nivel]}" style="margin-left:4px">confiança ${c.nivel}</span> ${infoDot('Confiança do número',`<p>${esc(C.ec.b.rotulo)}.</p><div class="scroll-x">${confTable(C)}</div>${av}<p class="xs">Alta sem avisos, média com 1 ou 2, baixa com 3 ou mais. Nenhum ajuste é feito no número.</p>`,{wide:true})}`;
+/* evolução dos motoristas: consumo (km/l) de cada um contra ele mesmo no período de comparação, a mesma regra das telas
+   de Motoristas e Frota (EVOLUIU acima de +2%, REGREDIU abaixo de −2%); sem os motoristas, por veículo */
+function evoCard(C){
+  const D=drvCtx(C),porM=!!D.byDrv,L={up:[],down:[],flat:[]};let sb=0;
+  for(const v of D.fleet.vehicles){if(!D.cur.byVeh[v.id])continue;const s=vehStatus(D.cur,D.prev,v.id);if(s.k==='base'){sb++;continue}L[s.k].push({n:porM?v.id:vSub(v),ch:s.ch})}
+  const comp=L.up.length+L.down.length+L.flat.length,quem=porM?'motoristas':'veículos',vs=S.compare==='mes'?'mesmos dias do mês anterior':'período anterior';
+  const lista=(a,cls)=>a.length?`<ul>${a.slice(0,8).map(x=>`<li>${esc(x.n)} <span class="dl ${cls}">${fmt.sp(x.ch)}</span></li>`).join('')}${a.length>8?`<li class="muted">e mais ${a.length-8}</li>`:''}</ul>`:'<p class="muted">nenhum</p>';
+  L.up.sort((a,b)=>b.ch-a.ch);L.down.sort((a,b)=>a.ch-b.ch);
+  const corpo=`<p>Consumo (km/l) de cada ${porM?'motorista':'veículo'} neste período contra ele mesmo nos ${esc(vs)}. Evoluiu: mais de 2% melhor. Regrediu: mais de 2% pior. Entre os dois: estável.</p>
+  <p><b>Evoluíram (${L.up.length})</b></p>${lista(L.up,'good')}<p><b>Regrediram (${L.down.length})</b></p>${lista(L.down,'bad')}
+  <p class="xs muted">${L.flat.length} estáve${L.flat.length===1?'l':'is'}${sb?` · ${sb} sem consumo no período de comparação (fora da conta)`:''}.</p>`;
+  const val=comp?count(L.up.length,0)+`<small>de ${comp}</small>`:'sem dado';
+  const dlt=comp?`<span class="dl ${L.down.length?'bad':'good'}">${L.down.length?L.down.length+(L.down.length===1?' regrediu':' regrediram'):'nenhum regrediu'}</span>`:'';
+  return kpiCard('Evolução dos '+quem,val,dlt,`evoluíram no consumo vs ${esc(vs)} ${infoDot('Evolução dos '+quem,corpo)}`,porM?'users':'trend');
 }
 /* selo da confiança com a regra e a tabela escondidas no "!" (no Estudo, ao lado da conta passo a passo) */
 function confSelo(C){

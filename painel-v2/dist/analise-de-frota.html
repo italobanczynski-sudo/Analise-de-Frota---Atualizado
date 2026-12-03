@@ -1249,6 +1249,9 @@ textarea.inp{resize:vertical;font:inherit}
 .info-dot .info-pop p{margin:6px 0}.info-dot .info-pop ul{margin:4px 0 6px 16px;padding:0}
 .info-dot.lf .info-pop{right:auto;left:0}
 .info-dot.wd .info-pop{width:560px}
+/* o card de KPI corta o que sai dele (overflow:hidden): com o "!" aberto, a explicação passa por cima do card */
+.kpi:has(.info-dot[open]),.card:has(.info-dot[open]){overflow:visible;z-index:30}
+.info-dot .info-pop .tbl td:first-child{min-width:150px}
 
 .print-head{display:none}
 @media print{.print-head{display:block;border:1px solid #999;border-radius:8px;padding:8px 12px;font-size:11px;margin-bottom:12px}}
@@ -2719,7 +2722,7 @@ function confTable(C){
 }
 function confBadge(C){
   const c=C.conf;const av=c.avisos.length?`<ul>${c.avisos.map(a=>`<li>${esc(a)}</li>`).join('')}</ul>`:'<p>Nenhum aviso: base e período atual são comparáveis.</p>';
-  return`<span class="badge ${CONF_CLS[c.nivel]}" style="margin-left:4px">confiança ${c.nivel}</span> ${infoDot('Confiança do número',`<p>${esc(C.ec.b.rotulo)}.</p>${confTable(C)}${av}<p class="xs">Alta sem avisos, média com 1 ou 2, baixa com 3 ou mais. Nenhum ajuste é feito no número.</p>`)}`;
+  return`<span class="badge ${CONF_CLS[c.nivel]}" style="margin-left:4px">confiança ${c.nivel}</span> ${infoDot('Confiança do número',`<p>${esc(C.ec.b.rotulo)}.</p><div class="scroll-x">${confTable(C)}</div>${av}<p class="xs">Alta sem avisos, média com 1 ou 2, baixa com 3 ou mais. Nenhum ajuste é feito no número.</p>`,{wide:true})}`;
 }
 /* selo da confiança com a regra e a tabela escondidas no "!" (no Estudo, ao lado da conta passo a passo) */
 function confSelo(C){

@@ -233,7 +233,7 @@ function confTable(C){
 }
 function confBadge(C){
   const c=C.conf;const av=c.avisos.length?`<ul>${c.avisos.map(a=>`<li>${esc(a)}</li>`).join('')}</ul>`:'<p>Nenhum aviso: base e período atual são comparáveis.</p>';
-  return`<span class="badge ${CONF_CLS[c.nivel]}" style="margin-left:4px">confiança ${c.nivel}</span> ${infoDot('Confiança do número',`<p>${esc(C.ec.b.rotulo)}.</p>${confTable(C)}${av}<p class="xs">Alta sem avisos, média com 1 ou 2, baixa com 3 ou mais. Nenhum ajuste é feito no número.</p>`)}`;
+  return`<span class="badge ${CONF_CLS[c.nivel]}" style="margin-left:4px">confiança ${c.nivel}</span> ${infoDot('Confiança do número',`<p>${esc(C.ec.b.rotulo)}.</p><div class="scroll-x">${confTable(C)}</div>${av}<p class="xs">Alta sem avisos, média com 1 ou 2, baixa com 3 ou mais. Nenhum ajuste é feito no número.</p>`,{wide:true})}`;
 }
 /* selo da confiança com a regra e a tabela escondidas no "!" (no Estudo, ao lado da conta passo a passo) */
 function confSelo(C){

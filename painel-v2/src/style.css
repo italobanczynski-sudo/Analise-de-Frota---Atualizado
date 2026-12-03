@@ -577,6 +577,9 @@ textarea.inp{resize:vertical;font:inherit}
 .info-dot .info-pop p{margin:6px 0}.info-dot .info-pop ul{margin:4px 0 6px 16px;padding:0}
 .info-dot.lf .info-pop{right:auto;left:0}
 .info-dot.wd .info-pop{width:560px}
+/* o card de KPI corta o que sai dele (overflow:hidden): com o "!" aberto, a explicação passa por cima do card */
+.kpi:has(.info-dot[open]),.card:has(.info-dot[open]){overflow:visible;z-index:30}
+.info-dot .info-pop .tbl td:first-child{min-width:150px}
 
 .print-head{display:none}
 @media print{.print-head{display:block;border:1px solid #999;border-radius:8px;padding:8px 12px;font-size:11px;margin-bottom:12px}}

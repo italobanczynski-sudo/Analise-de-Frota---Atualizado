@@ -42,6 +42,10 @@ const RETRO_TELAS=[['km','Quilômetros rodados'],['nota','Nota média da frota']
   ['destaques','Destaques por categoria'],['evolucao','Maior evolução'],['serie','Evolução da nota mês a mês'],['atencao','Ponto de atenção']];
 /* telas escolhidas (S.u.retroTelas; null = todas) */
 const retroTelasSel=()=>Array.isArray(S.u.retroTelas)?S.u.retroTelas:RETRO_TELAS.map(([k])=>k);
+/* dentro das telas: os itens de "Desde o início do projeto" e os indicadores (S.u.retroPj e S.u.retroInds; null = todos) */
+const RETRO_PJ=[['litros','Litros de diesel a menos'],['reais','Economia em reais'],['kml','km/L no início e agora'],['nota','Evolução da Nota Gobrax'],['kmdia','Km por veículo por dia']];
+const retroPjSel=()=>Array.isArray(S.u.retroPj)?S.u.retroPj:RETRO_PJ.map(([k])=>k);
+const retroIndSel=r=>Array.isArray(S.u.retroInds)?S.u.retroInds:((r&&r.indicadores)||[]).map(i=>i.chave);
 /* primeiro e último dia (índices) do período da retrospectiva */
 function diasRetro(ref){const [a,m,t]=iniRetro(ref);const ini=dIdx(a+'-'+String(m).padStart(2,'0')+'-01');return[ini,Math.round(Date.UTC(a,m-1+tamRetro(t),1)/DAY)-1]}
 /* desde o início do projeto Gobrax até o fim do período: a mesma linha de base da tela Estudo do projeto
@@ -81,7 +85,11 @@ function retroDados(C,r,ref){
   const d=JSON.parse(JSON.stringify(r));d.fict=false;
   if(d.mlp&&ST.rules.idleMeta!=null)d.mlp.meta=ST.rules.idleMeta;
   if(d.consumo&&C.price>0)d.consumo.diesel=C.price;
-  if(ref){const pj=retroProjeto(C,ref,r),ms=retroMensagens(C,ref);if(pj)d.projeto=pj;if(ms)d.mensagens=ms}
+  if(ref){const pj=retroProjeto(C,ref,r),ms=retroMensagens(C,ref);if(ms)d.mensagens=ms;
+    /* só os itens do projeto marcados */
+    if(pj){const q=new Set(retroPjSel());if(!q.has('litros'))pj.litrosTotal=pj.litrosPeriodo=null;if(!q.has('reais'))pj.reais=null;if(!q.has('kml'))pj.kmlAtual=null;
+      if(!q.has('nota'))pj.notaIni=pj.notaAtual=null;if(!q.has('kmdia'))pj.kmDiaIni=pj.kmDiaAtual=null;d.projeto=pj}}
+  if(Array.isArray(S.u.retroInds)){const q=new Set(S.u.retroInds);d.indicadores=(d.indicadores||[]).filter(i=>q.has(i.chave))}
   const sel=retroTelasSel();if(sel.length<RETRO_TELAS.length)d.telas=sel;
   return d;
 }
@@ -89,7 +97,7 @@ function retroDados(C,r,ref){
 function retroDisponiveis(d){
   const c=d.consumo,pj=d.projeto,ev=d.evolucao;
   return{km:d.km>0,nota:!!(d.nota&&d.nota.atual!=null),projeto:!!(pj&&pj.kmlBase>0&&((pj.litrosTotal||0)>0||pj.kmlAtual||pj.notaIni!=null)),faixaVerde:!!d.faixaVerde,
-    diesel:!!(c&&c.kmlAnterior&&c.kmlAtual>c.kmlAnterior),mlp:!!d.mlp,indicadores:(d.indicadores||[]).length>=2,mensagens:!!(d.mensagens&&d.mensagens.total>0),
+    diesel:!!(c&&c.kmlAnterior&&c.kmlAtual>c.kmlAnterior),mlp:!!d.mlp,indicadores:(d.indicadores||[]).length>=1,mensagens:!!(d.mensagens&&d.mensagens.total>0),
     distribuicao:!!d.distribuicao,podio:(d.top||[]).length>=3,destaques:(d.destaques||[]).length>=2,evolucao:!!(ev&&ev.para>ev.de),
     serie:!!(d.nota&&(d.nota.serie||[]).length>=3),atencao:!!d.atencao};
 }
@@ -135,15 +143,19 @@ function vRetro(C){
   if(x.err)return head+`<div class="card rise"><div class="empty"><b>Não foi possível carregar</b>${esc(x.err)}</div></div>`;
   const r=x.r;
   if(!r.veiculos)return head+`<div class="card rise"><div class="empty"><b>Nenhum veículo rodou em ${esc(rot)}</b>Escolha outro período.</div></div>`;
-  const d=retroDados(C,r,ref);RETRO_ATUAL={nome:C.def.name,mes:ref,html:retroHtml(d),dados:d};
+  const d=retroDados(C,r,ref);RETRO_ATUAL={nome:C.def.name,mes:ref,html:retroHtml(d),dados:d,r};
   const kmMin=1500*tamRetro(tipo);
   const disp=retroDisponiveis(d),sel=retroTelasSel();
-  const porque={nota:'sem nota da premiação',projeto:'sem linha de base do projeto',diesel:`o consumo não melhorou ou falta o ${pal} anterior`,
+  const porque={nota:'sem nota da premiação',projeto:retroPjSel().length?'sem linha de base do projeto':'nenhum item do projeto marcado',
+    indicadores:Array.isArray(S.u.retroInds)&&!S.u.retroInds.length?'nenhum indicador marcado':'sem indicadores no '+pal,diesel:`o consumo não melhorou ou falta o ${pal} anterior`,
     podio:`menos de 3 condutores com nota e ${fmt.n(kmMin)} km`,mensagens:REAL.msgs[C.rcid||C.cid]?`nenhuma mensagem enviada no ${pal}`:'carregando as mensagens…',
     atencao:'nenhum indicador piorou',serie:'menos de 3 meses com nota',evolucao:'ninguém subiu a nota'};
   const nSel=RETRO_TELAS.filter(([k])=>disp[k]&&sel.includes(k)).length;
+  /* o que entra dentro das telas de projeto e de indicadores (só aparece com a tela marcada) */
+  const sub=(itens,act,marcados)=>`<div class="stack" style="gap:4px;margin:0 0 4px 26px;padding-left:10px;border-left:2px solid var(--line)">${itens.map(([k,t])=>`<label class="xs" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" data-act="${act}" data-v="${esc(k)}"${marcados.includes(k)?' checked':''}> ${esc(t)}</label>`).join('')}</div>`;
+  const subItens=k=>k==='projeto'&&d.projeto?sub(RETRO_PJ,'retro-pj',retroPjSel()):k==='indicadores'&&(r.indicadores||[]).length?sub(r.indicadores.map(i=>[i.chave,i.rotulo]),'retro-ind',retroIndSel(r)):'';
   const telas=`<div class="card rise stack">${cardH('O que mandar ao cliente',`${nSel} tela${nSel===1?'':'s'} com dado escolhida${nSel===1?'':'s'} · a abertura e o encerramento sempre vão`)}
-    <div class="stack" style="gap:6px">${RETRO_TELAS.map(([k,t])=>`<label class="sm" style="display:flex;gap:8px;align-items:center;cursor:pointer${disp[k]?'':';opacity:.55'}"><input type="checkbox" data-act="retro-tela" data-v="${k}"${sel.includes(k)?' checked':''}> ${esc(t)}${disp[k]?'':` <span class="xs muted">(fica de fora: ${esc(porque[k]||'sem dado no '+pal)})</span>`}</label>`).join('')}</div>
+    <div class="stack" style="gap:6px">${RETRO_TELAS.map(([k,t])=>`<label class="sm" style="display:flex;gap:8px;align-items:center;cursor:pointer${disp[k]?'':';opacity:.55'}"><input type="checkbox" data-act="retro-tela" data-v="${k}"${sel.includes(k)?' checked':''}> ${esc(t)}${disp[k]?'':` <span class="xs muted">(fica de fora: ${esc(porque[k]||'sem dado no '+pal)})</span>`}</label>${sel.includes(k)?subItens(k):''}`).join('')}</div>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm ghost" data-act="retro-telas" data-v="1">Marcar tudo</button><button class="btn sm ghost" data-act="retro-telas" data-v="0">Desmarcar tudo</button></div>
     <div class="xs muted">Vale para a prévia, o arquivo baixado e o link gerado. Diesel e economia em reais usam o preço das Regras.</div></div>`;
   return head+`<div class="grid g-main" style="align-items:start">
@@ -172,7 +184,8 @@ async function retroGerarLink(el){
     /* as telas escolhidas e o que só o painel calcula (a página pública não lê o painel) */
     const d=RETRO_ATUAL&&RETRO_ATUAL.mes===ref?RETRO_ATUAL.dados:null;
     if(d){if(d.telas){const disp=retroDisponiveis(d),ok=d.telas.filter(k=>disp[k]);if(!ok.length){toast('Escolha ao menos uma tela com dado para mandar ao cliente.');RLINKS[k].criando=false;el.disabled=false;return}corpo.telas=d.telas}
-      if(d.projeto)corpo.projeto=d.projeto;if(d.mensagens)corpo.mensagens=d.mensagens}
+      if(d.projeto)corpo.projeto=d.projeto;if(d.mensagens)corpo.mensagens=d.mensagens;
+      if(Array.isArray(S.u.retroInds)&&(!d.telas||d.telas.includes('indicadores'))){if(!S.u.retroInds.length){toast('Marque ao menos um indicador ou desmarque a tela de indicadores.');RLINKS[k].criando=false;el.disabled=false;return}corpo.indicadores=S.u.retroInds}}
     const l=await srv('/api/v1/clientes/'+k+'/retrospectiva/links','POST',corpo);
     RLINK_NOVO={cid:k,periodo:l.periodo,url:location.origin+l.caminho,titulo:C.def.name+' · '+rotRetro(l.periodo)};
     toast('Link gerado: copie e mande ao cliente.');

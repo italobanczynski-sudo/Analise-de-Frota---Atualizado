@@ -473,7 +473,7 @@ button.btn.ghost { background: transparent; color: var(--fg); }
 
     /* todos os indicadores Gobrax do período contra o anterior */
     var IND = (D.indicadores || []).filter(function (i) { return i && i.valor != null; });
-    if (IND.length >= 2) {
+    if (IND.length >= 1) {
       var melhorou = 0, comp = 0;
       var linhas = IND.map(function (i, k) {
         var d = i.anterior != null ? i.valor - i.anterior : null, est = d == null || Math.abs(d) < (i.casas >= 2 ? 0.005 : 0.05);

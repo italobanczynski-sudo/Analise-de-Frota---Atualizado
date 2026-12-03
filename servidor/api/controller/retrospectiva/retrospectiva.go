@@ -28,6 +28,8 @@ type LinkRequest struct {
 	Diesel    *float64 `json:"diesel" validate:"omitempty,min=0,max=100"`
 	// Telas: as telas escolhidas para o cliente (ausente = todas)
 	Telas []string `json:"telas" validate:"omitempty,max=20,dive,max=20"`
+	// Indicadores: as chaves dos indicadores mostrados na tela de indicadores (ausente = todos)
+	Indicadores []string `json:"indicadores" validate:"omitempty,max=20,dive,max=40"`
 	// Projeto e Mensagens: o que o painel calcula (evolução desde o início do projeto e mensagens enviadas)
 	Projeto   *mensagem.RetroProjeto_t   `json:"projeto"`
 	Mensagens *mensagem.RetroMensagens_t `json:"mensagens"`
@@ -47,7 +49,7 @@ func CriarLink(c *gin.Context) {
 	comNomes := req.ComNomes == nil || *req.ComNomes
 	controller.Response(c, mwretro.Link_t{ClienteID: id, UsuarioID: controller.UsuarioLogado(c).ID}.Criar(c.Request.Context(), mwretro.Opcoes_t{
 		Periodo: req.Periodo, Dias: req.Dias, ComNomes: comNomes, MetaMotor: req.MetaMotor, Diesel: req.Diesel,
-		Telas: req.Telas, Projeto: req.Projeto, Mensagens: req.Mensagens}))
+		Telas: req.Telas, Indicadores: req.Indicadores, Projeto: req.Projeto, Mensagens: req.Mensagens}))
 }
 
 // Links: GET /api/v1/clientes/:id/retrospectiva/links — os links gerados (sem o token), com validade e acessos

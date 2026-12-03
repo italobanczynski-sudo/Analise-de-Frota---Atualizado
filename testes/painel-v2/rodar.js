@@ -106,6 +106,15 @@ function varredura(rotas, longo) {
     rel.push({ r: 'retrospectiva · escolher telas', len: sd.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [],
       falhou: !/"telas":\["km","nota"/.test(sd) || /"telas":\[[^\]]*"podio"/.test(sd) });
     var cb = document.querySelector('[data-act=retro-telas][data-v="1"]'); if (cb) cb.click(); else erros.push('HARNESS sem Marcar tudo');
+  }, function () {}, function () {}, function () {
+    // desmarcar um indicador e um item do projeto: saem da prévia
+    var ci = document.querySelector('[data-act=retro-ind][data-v=motor_ocioso]'); if (ci) ci.click(); else erros.push('HARNESS sem a caixa do indicador');
+  }, function () {}, function () {}, function () {
+    var f = document.getElementById('retro-frame'), sd = f ? f.getAttribute('srcdoc') || '' : '', t = (document.getElementById('view') || {}).innerText || '';
+    var m = sd.match(/"indicadores":\[[^\]]*\]/), ind = m ? m[0] : '';
+    rel.push({ r: 'retrospectiva · escolher indicadores', len: sd.length, erros: erros.splice(0), sus: 0, ctx: [], attr: [],
+      falhou: !/"kml"/.test(ind) || /"motor_ocioso"/.test(ind) || !/Motor Ligado Parado/.test(t) || /"telas":/.test(sd) });
+    var ca = document.querySelector('[data-act=retro-ind][data-v=motor_ocioso]'); if (ca) ca.click(); else erros.push('HARNESS sem a caixa do indicador');
     var b = document.querySelector('[data-act=retro-mes][data-v="-1"]'); if (b) b.click(); else erros.push('HARNESS sem botão Mês anterior');
   }, function () {}, function () {}, function () {
     // a tela animada dentro do iframe não monta no tempo virtual do Chrome sem janela (iframe criado depois do

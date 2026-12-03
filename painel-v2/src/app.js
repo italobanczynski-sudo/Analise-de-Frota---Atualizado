@@ -297,7 +297,10 @@ const ACT={
   'retro-mes':el=>{const {tipo,ref,ult}=retroRef(),m=addRetro(ref,+el.dataset.v);S.u.retroRefs[tipo]=m>ult?ult:m;RLINK_NOVO=null;go()},
   'retro-link':el=>retroGerarLink(el),
   'retro-tela':el=>{const s=new Set(retroTelasSel());if(el.checked)s.add(el.dataset.v);else s.delete(el.dataset.v);S.u.retroTelas=RETRO_TELAS.map(([k])=>k).filter(k=>s.has(k));RLINK_NOVO=null;go()},
-  'retro-telas':el=>{S.u.retroTelas=el.dataset.v==='1'?null:[];RLINK_NOVO=null;go()},
+  'retro-telas':el=>{const tudo=el.dataset.v==='1';S.u.retroTelas=tudo?null:[];if(tudo){S.u.retroPj=null;S.u.retroInds=null}RLINK_NOVO=null;go()},
+  'retro-pj':el=>{const s=new Set(retroPjSel());if(el.checked)s.add(el.dataset.v);else s.delete(el.dataset.v);S.u.retroPj=RETRO_PJ.map(([k])=>k).filter(k=>s.has(k));RLINK_NOVO=null;go()},
+  'retro-ind':el=>{const r=(RETRO_ATUAL&&RETRO_ATUAL.r)||{},todos=(r.indicadores||[]).map(i=>i.chave),s=new Set(retroIndSel(r));if(el.checked)s.add(el.dataset.v);else s.delete(el.dataset.v);
+    S.u.retroInds=todos.every(k=>s.has(k))?null:todos.filter(k=>s.has(k));RLINK_NOVO=null;go()},
   'retro-copiar':()=>retroCopiarLink(),
   'retro-revogar':el=>retroRevogarLink(el),
   'retro-full':()=>{const f=$('#retro-frame');if(f&&f.requestFullscreen)f.requestFullscreen().catch(()=>toast('O navegador não deixou abrir em tela cheia.'))},

@@ -30,14 +30,17 @@ type Opcoes_t struct {
 	MetaMotor *float64
 	Diesel    *float64
 	Telas     []string // nil = todas
-	Projeto   *modmensagem.RetroProjeto_t
-	Mensagens *modmensagem.RetroMensagens_t
+	// Indicadores: as chaves dos indicadores da tela "Todos os indicadores Gobrax" (nil = todos)
+	Indicadores []string
+	Projeto     *modmensagem.RetroProjeto_t
+	Mensagens   *modmensagem.RetroMensagens_t
 }
 
 // extrasLink_t é o JSON guardado no link com o que vem do painel
 type extrasLink_t struct {
-	Projeto   *modmensagem.RetroProjeto_t   `json:"projeto,omitempty"`
-	Mensagens *modmensagem.RetroMensagens_t `json:"mensagens,omitempty"`
+	Projeto     *modmensagem.RetroProjeto_t   `json:"projeto,omitempty"`
+	Mensagens   *modmensagem.RetroMensagens_t `json:"mensagens,omitempty"`
+	Indicadores []string                      `json:"indicadores,omitempty"` // os indicadores escolhidos (nil = todos)
 }
 
 // Criar gera o link (o token só aparece nesta resposta) de um período já fechado
@@ -49,8 +52,11 @@ func (l Link_t) Criar(ctx context.Context, o Opcoes_t) *middleware.Response_t {
 		}
 	}
 	extras := ""
-	if o.Projeto != nil || o.Mensagens != nil {
-		j, err := json.Marshal(extrasLink_t{Projeto: o.Projeto, Mensagens: o.Mensagens})
+	if o.Indicadores != nil && len(o.Indicadores) == 0 {
+		return middleware.RetErro(modmensagem.ErrIndicadorRetro)
+	}
+	if o.Projeto != nil || o.Mensagens != nil || o.Indicadores != nil {
+		j, err := json.Marshal(extrasLink_t{Projeto: o.Projeto, Mensagens: o.Mensagens, Indicadores: o.Indicadores})
 		if err != nil {
 			return middleware.RetErro(err)
 		}
@@ -121,6 +127,19 @@ func ParaOCliente(r modmensagem.Retrospectiva_t, l retrolink.Link_t) modmensagem
 			log.Printf("retrospectiva: extras do link %d ilegíveis: %v", l.ID, err)
 		} else {
 			r.Projeto, r.Mensagens = x.Projeto, x.Mensagens
+			if x.Indicadores != nil {
+				quer := map[string]bool{}
+				for _, k := range x.Indicadores {
+					quer[k] = true
+				}
+				ind := []modmensagem.RetroIndicador_t{}
+				for _, i := range r.Indicadores {
+					if quer[i.Chave] {
+						ind = append(ind, i)
+					}
+				}
+				r.Indicadores = ind
+			}
 		}
 	}
 	if r.Mlp != nil && l.MetaMotor != nil {

@@ -51,6 +51,13 @@ func TestParaOClienteTelasEExtras(t *testing.T) {
 	if len(r.Telas) != 2 || r.Projeto == nil || r.Projeto.KmlBase != 2.4 || *r.Projeto.LitrosTotal != 1200 || r.Mensagens == nil || r.Mensagens.Total != 30 {
 		t.Errorf("telas e extras do link: %+v %+v %+v", r.Telas, r.Projeto, r.Mensagens)
 	}
+	// indicadores escolhidos: só eles ficam, na ordem do servidor
+	b := base()
+	b.Indicadores = []modmensagem.RetroIndicador_t{{Chave: "kml"}, {Chave: "faixa_verde"}, {Chave: "motor_ocioso"}}
+	r = ParaOCliente(b, retrolink.Link_t{ComNomes: true, Extras: `{"indicadores":["motor_ocioso","kml"]}`})
+	if len(r.Indicadores) != 2 || r.Indicadores[0].Chave != "kml" || r.Indicadores[1].Chave != "motor_ocioso" {
+		t.Errorf("indicadores escolhidos: %+v", r.Indicadores)
+	}
 	// extras ilegíveis não derrubam a página: ficam de fora
 	r = ParaOCliente(base(), retrolink.Link_t{ComNomes: true, Extras: `{quebrado`})
 	if r.Projeto != nil || r.Mensagens != nil || len(r.Telas) != 0 {

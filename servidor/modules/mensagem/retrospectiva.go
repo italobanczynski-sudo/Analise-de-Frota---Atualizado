@@ -115,7 +115,10 @@ type RetroEnvioPonto_t struct {
 var TelasRetro = []string{"km", "nota", "projeto", "faixaVerde", "diesel", "indicadores", "mlp", "mensagens", "distribuicao",
 	"podio", "destaques", "evolucao", "serie", "atencao"}
 
-var ErrTelaRetro = errors.New("tela da retrospectiva desconhecida")
+var (
+	ErrTelaRetro      = errors.New("tela da retrospectiva desconhecida")
+	ErrIndicadorRetro = errors.New("escolha ao menos um indicador para a tela de indicadores (ou desmarque a tela)")
+)
 
 // TelaRetroValida diz se a chave é uma das telas da retrospectiva
 func TelaRetroValida(k string) bool {

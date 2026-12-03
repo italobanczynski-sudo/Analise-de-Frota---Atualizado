@@ -10,10 +10,11 @@ export function telefonesRepetidos(lista) {
   return new Set([...por].filter(([, n]) => n > 1).map(([t]) => t));
 }
 
-// Os dados do dia já chegaram por completo? (a busca da API roda de hora em hora no servidor)
+// Os dados do dia já chegaram por completo? O servidor avança o "último dia completo" assim que ontem fica completo
+// (estatísticas, performance e motoristas), sem esperar o resto da busca, que com o limite da API leva horas.
+// Por isso a busca ainda rodando (ou esperando a API) não segura o envio.
 export function dadosProntos(coleta, dia) {
   if (!coleta) return false;
-  if (coleta.situacao === 'rodando' || coleta.situacao === 'aguardando') return false;
   return !!coleta.ultimo_dia && coleta.ultimo_dia >= dia;
 }
 

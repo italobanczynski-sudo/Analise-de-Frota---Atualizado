@@ -18,8 +18,10 @@ test('só manda o que não foi enviado e tem telefone', () => {
 test('espera os dados do dia chegarem', () => {
   assert.equal(dadosProntos({ situacao: 'ok', ultimo_dia: '2026-11-05' }, '2026-11-05'), true);
   assert.equal(dadosProntos({ situacao: 'ok', ultimo_dia: '2026-11-04' }, '2026-11-05'), false);
-  assert.equal(dadosProntos({ situacao: 'rodando', ultimo_dia: '2026-11-05' }, '2026-11-05'), false);
-  assert.equal(dadosProntos({ situacao: 'aguardando', ultimo_dia: '2026-11-06' }, '2026-11-05'), false);
+  // o servidor só avança o último dia quando ele está completo: a busca seguir rodando não segura o envio
+  assert.equal(dadosProntos({ situacao: 'rodando', ultimo_dia: '2026-11-05' }, '2026-11-05'), true);
+  assert.equal(dadosProntos({ situacao: 'aguardando', ultimo_dia: '2026-11-06' }, '2026-11-05'), true);
+  assert.equal(dadosProntos({ situacao: 'rodando', ultimo_dia: '2026-11-04' }, '2026-11-05'), false);
   assert.equal(dadosProntos(null, '2026-11-05'), false);
 });
 

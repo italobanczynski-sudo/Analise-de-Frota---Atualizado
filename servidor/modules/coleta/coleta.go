@@ -93,11 +93,27 @@ func (c *coleta_t) Executar(ctx context.Context, clienteID int64) (Resultado_t, 
 	ctxFim, cancelFim := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancelFim()
 
+	// ontem completo (estatísticas, performance e motoristas) já conta como pronto, sem esperar o resto da busca
+	// (dias antigos, hoje, histórico, odômetro e premiação), que com o limite da API leva horas: as mensagens do dia
+	// e o robô do WhatsApp dependem só de ontem. Só avança se os dias até anteontem já estavam completos.
+	ontem := utils.SomarDias(hoje, -1)
+	jaTinha := sit.UltimoDia.Valid && sit.UltimoDia.String >= utils.SomarDias(ontem, -1)
+	aoCompletar := func(dia string) {
+		if dia != ontem || !jaTinha || sit.UltimoDia.String >= ontem {
+			return
+		}
+		if err := c.d.Repo.AvancarUltimoDia(ctx, clienteID, ontem); err != nil {
+			logrus.Warnf("coleta: cliente %d: não gravei que %s ficou completo: %v", clienteID, ontem, err)
+			return
+		}
+		logrus.Infof("coleta: cliente %d: %s completo (o resto da busca continua)", clienteID, ontem)
+	}
+
 	var res Resultado_t
 	var ultimoDia string
 	historico, err := c.diasDoHistorico(ctx, clienteID, ini, hoje, agora)
 	if err == nil {
-		res, ultimoDia, err = c.buscar(ctx, clienteID, ini, hoje, agora, true, historico)
+		res, ultimoDia, err = c.buscar(ctx, clienteID, ini, hoje, agora, true, historico, aoCompletar)
 	}
 	fim := c.d.Agora()
 	if err != nil {
@@ -175,7 +191,8 @@ func (c *coleta_t) diasDoHistorico(ctx context.Context, clienteID int64, ini, ho
 // buscar devolve o resultado e até que dia a busca ficou completa
 // extras = também odômetro e premiação (a atualização rápida de hoje não busca)
 // historico = dias antigos para completar o passado: vão por último e, se faltarem, não mexem no "último dia completo"
-func (c *coleta_t) buscar(ctx context.Context, clienteID int64, ini, hoje string, agora time.Time, extras bool, historico []string) (Resultado_t, string, error) {
+// aoCompletar (pode ser nil) é chamado com cada dia que ficou completo: gravado, com os motoristas quando a performance veio
+func (c *coleta_t) buscar(ctx context.Context, clienteID int64, ini, hoje string, agora time.Time, extras bool, historico []string, aoCompletar func(dia string)) (Resultado_t, string, error) {
 	res := Resultado_t{Performance: true, Avisos: []string{}}
 	token, err := c.d.Clientes.Token(ctx, clienteID)
 	if err != nil {
@@ -291,6 +308,12 @@ func (c *coleta_t) buscar(ctx context.Context, clienteID int64, ini, hoje string
 				marcarPausa(&res, fe, fp)
 				break
 			}
+			if !salvou {
+				continue // motoristas pela metade: o dia não está completo
+			}
+		}
+		if aoCompletar != nil {
+			aoCompletar(dia)
 		}
 	}
 	res.Performance = !fp.desligado
@@ -404,7 +427,7 @@ func (c *coleta_t) AtualizarHoje(ctx context.Context) map[string]error {
 		}
 		agora := c.d.Agora()
 		hoje := utils.DiaBR(agora)
-		res, _, err := c.buscar(ctx, cl.ID, hoje, hoje, agora, false, nil)
+		res, _, err := c.buscar(ctx, cl.ID, hoje, hoje, agora, false, nil, nil)
 		liberar(cl.ID)
 		out[cl.Nome] = err
 		switch {

@@ -21,7 +21,10 @@ import (
 
 // ---------- mocks ----------
 
-type RepoMock_t struct{ mock.Mock }
+type RepoMock_t struct {
+	mock.Mock
+	ordem []string // AvancarUltimoDia e MarcarFim, na ordem em que vieram
+}
 
 func (m *RepoMock_t) Buscar(ctx context.Context, id int64) (coleta_repo.SituacaoRow_t, error) {
 	a := m.Called(ctx, id)
@@ -36,6 +39,12 @@ func (m *RepoMock_t) MarcarInterrompidas(ctx context.Context, em time.Time) (int
 }
 func (m *RepoMock_t) MarcarFim(ctx context.Context, id int64, situacao, mensagem string, avisos []string, ultimoDia *string, em time.Time) error {
 	return m.Called(ctx, id, situacao, mensagem, avisos, ultimoDia, em).Error(0)
+}
+
+// AvancarUltimoDia só registra (na ordem) os dias marcados como completos no meio da busca
+func (m *RepoMock_t) AvancarUltimoDia(ctx context.Context, id int64, dia string) error {
+	m.ordem = append(m.ordem, "avancou "+dia)
+	return nil
 }
 
 type APIMock_t struct{ mock.Mock }
@@ -564,4 +573,42 @@ func (s *ColetaSuite) TestRespostaSemMotoristasNaoApagaOsMotoristasSalvos() {
 	s.Require().NoError(err)
 	s.diario.AssertNotCalled(s.T(), "SalvarMotoristasDia", mock.Anything, int64(1), "2026-10-23", mock.Anything)
 	s.diario.AssertCalled(s.T(), "SalvarMotoristasDia", mock.Anything, int64(1), "2026-10-22", mock.Anything)
+}
+
+func (s *ColetaSuite) TestOntemCompletoJaContaComoProntoAntesDeTerminar() {
+	// até anteontem (22/10) já estava completo: ontem (23/10) vale assim que é gravado, antes do fim da busca
+	s.repo.On("Buscar", mock.Anything, int64(1)).Return(coleta_repo.SituacaoRow_t{UltimoDia: sql.NullString{String: "2026-10-22", Valid: true}}, nil)
+	s.api.On("Estatisticas", mock.Anything, "tk", mock.Anything, mock.Anything).Return([]gobraxapi.EstatisticaRec_t{}, nil)
+	s.api.On("Performance", mock.Anything, "tk", mock.Anything, mock.Anything).Return([]gobraxapi.PerformanceRec_t{}, nil)
+	s.repo.On("MarcarFim", mock.Anything, int64(1), coleta.SituacaoOk, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Run(func(mock.Arguments) { s.repo.ordem = append(s.repo.ordem, "fim") }).Return(nil)
+
+	_, err := s.svc.Executar(s.ctx, 1)
+
+	s.Require().NoError(err)
+	s.Equal([]string{"avancou 2026-10-23", "fim"}, s.repo.ordem)
+}
+
+func (s *ColetaSuite) TestOntemNaoAvancaComBuracoAntes() {
+	// faltam dias antes de ontem: o "último dia completo" só anda no fim da busca
+	s.repo.On("Buscar", mock.Anything, int64(1)).Return(coleta_repo.SituacaoRow_t{UltimoDia: sql.NullString{String: "2026-10-20", Valid: true}}, nil)
+	s.api.On("Estatisticas", mock.Anything, "tk", mock.Anything, mock.Anything).Return([]gobraxapi.EstatisticaRec_t{}, nil)
+	s.api.On("Performance", mock.Anything, "tk", mock.Anything, mock.Anything).Return([]gobraxapi.PerformanceRec_t{}, nil)
+	s.repo.On("MarcarFim", mock.Anything, int64(1), coleta.SituacaoOk, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+
+	_, err := s.svc.Executar(s.ctx, 1)
+
+	s.Require().NoError(err)
+	s.Empty(s.repo.ordem)
+}
+
+func (s *ColetaSuite) TestOntemComFalhaNaoAvanca() {
+	s.repo.On("Buscar", mock.Anything, int64(1)).Return(coleta_repo.SituacaoRow_t{UltimoDia: sql.NullString{String: "2026-10-22", Valid: true}}, nil)
+	s.api.On("Estatisticas", mock.Anything, "tk", mock.Anything, mock.Anything).Return([]gobraxapi.EstatisticaRec_t{}, nil)
+	s.api.On("Performance", mock.Anything, "tk", mock.Anything, mock.Anything).Return(nil, errors.New("a API respondeu 500"))
+	s.repo.On("MarcarFim", mock.Anything, int64(1), mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+
+	_, _ = s.svc.Executar(s.ctx, 1)
+
+	s.NotContains(s.repo.ordem, "avancou 2026-10-23")
 }

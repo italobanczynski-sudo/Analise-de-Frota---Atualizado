@@ -19,6 +19,13 @@ type Repository_I interface {
 	MarcarFim(ctx context.Context, clienteID int64, situacao, mensagem string, avisos []string, ultimoDia *string, em time.Time) error
 	// MarcarInterrompidas troca "rodando" por erro nas buscas que o servidor não terminou (reiniciou no meio)
 	MarcarInterrompidas(ctx context.Context, em time.Time) (int64, error)
+	// AvancarUltimoDia grava que a busca já tem o dia completo, sem esperar ela terminar (só anda para a frente)
+	AvancarUltimoDia(ctx context.Context, clienteID int64, dia string) error
+}
+
+func (r *Repository_t) AvancarUltimoDia(ctx context.Context, clienteID int64, dia string) error {
+	_, err := r.Db.ExecContext(ctx, sqlAvancarUltimoDia, clienteID, dia)
+	return err
 }
 
 type Repository_t struct {

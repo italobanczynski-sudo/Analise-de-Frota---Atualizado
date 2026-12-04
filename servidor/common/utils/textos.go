@@ -4,7 +4,21 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
+
+// SemAcento tira os acentos e o cedilha ("São João" vira "Sao Joao"), como o normalize('NFD') do painel
+func SemAcento(v string) string {
+	var b strings.Builder
+	for _, r := range norm.NFD.String(v) {
+		if !unicode.Is(unicode.Mn, r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
 
 var naoAlfanum = regexp.MustCompile(`[^A-Z0-9]`)
 

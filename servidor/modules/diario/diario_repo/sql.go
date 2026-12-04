@@ -43,3 +43,12 @@ const sqlListarMotoristas = `SELECT ` + selecao + `
 FROM registros_motoristas
 WHERE cliente_id = $1 AND dia BETWEEN $2 AND $3
 ORDER BY dia, placa, motorista`
+
+// resumo do período para o checklist de implantação: dias e veículos que rodaram, o primeiro dia com dado
+// e quantos motoristas (pelo nome, sem diferenciar maiúsculas nem espaços) a API vinculou aos veículos
+const sqlResumo = `SELECT
+	(SELECT count(DISTINCT dia) FROM registros_diarios WHERE cliente_id = $1 AND dia BETWEEN $2 AND $3 AND rodou) AS dias_rodou,
+	(SELECT COALESCE(to_char(min(dia), 'YYYY-MM-DD'), '') FROM registros_diarios WHERE cliente_id = $1 AND dia BETWEEN $2 AND $3 AND rodou) AS primeiro_dia,
+	(SELECT count(DISTINCT placa) FROM registros_diarios WHERE cliente_id = $1 AND dia BETWEEN $2 AND $3 AND rodou) AS veiculos,
+	(SELECT count(DISTINCT upper(regexp_replace(trim(motorista), '\s+', ' ', 'g'))) FROM registros_motoristas
+		WHERE cliente_id = $1 AND dia BETWEEN $2 AND $3 AND trim(motorista) <> '') AS motoristas`

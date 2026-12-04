@@ -65,3 +65,11 @@ type Parte_t struct {
 	Estat []gobraxapi.EstatisticaRec_t
 	Perf  []gobraxapi.PerformanceRec_t
 }
+
+// Resumo_t resume o que já está guardado de um cliente num período
+type Resumo_t struct {
+	DiasRodou   int    `json:"dias_rodou"`   // dias em que algum veículo rodou
+	PrimeiroDia string `json:"primeiro_dia"` // primeiro desses dias (AAAA-MM-DD); "" = nenhum
+	Veiculos    int    `json:"veiculos"`     // veículos que rodaram
+	Motoristas  int    `json:"motoristas"`   // motoristas que a API vinculou aos veículos
+}

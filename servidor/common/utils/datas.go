@@ -65,3 +65,12 @@ func InstanteAPI(s string) (time.Time, bool) {
 	}
 	return time.Time{}, false
 }
+
+// DiaBRCurto escreve AAAA-MM-DD como DD/MM/AAAA (o que não for uma data volta como veio)
+func DiaBRCurto(dia string) string {
+	d, err := time.Parse(LayoutDia, dia)
+	if err != nil {
+		return dia
+	}
+	return d.Format("02/01/2006")
+}

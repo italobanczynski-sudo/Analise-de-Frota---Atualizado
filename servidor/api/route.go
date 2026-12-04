@@ -60,6 +60,9 @@ func GetRoutes(r *gin.Engine) {
 	v1 := r.Group("/api/v1", exigirCabecalhoApp(), autenticar())
 	v1.GET("/auth/eu", ctauth.Eu)
 	v1.GET("/clientes", ctcliente.Listar)
+	// checklist de implantação: o que falta para cada cliente ser acompanhado (token, busca, histórico, contrato...)
+	v1.GET("/clientes/implantacao", ctcliente.ImplantacaoTodos)
+	v1.GET("/clientes/:id/implantacao", ctcliente.Implantacao)
 	v1.GET("/clientes/:id/coleta", ctcoleta.Situacao)
 	v1.GET("/clientes/:id/registros", ctfrota.Registros)
 	v1.GET("/clientes/:id/odometros", ctfrota.Odometros)
@@ -80,6 +83,8 @@ func GetRoutes(r *gin.Engine) {
 	// colaborador e administrador
 	colab := v1.Group("", exigirPapel(usuario.PapelAdmin, usuario.PapelColaborador))
 	colab.POST("/clientes/:id/coleta", ctcoleta.Iniciar)
+	// contrato e estado do diesel do cliente (o mesmo documento de premissas que o painel usa)
+	colab.PUT("/clientes/:id/premissas", ctcliente.SalvarPremissas)
 	// mensagens dos motoristas: quem manda pelo WhatsApp marca como enviada
 	colab.PUT("/clientes/:id/mensagens/enviada", ctmensagem.Marcar)
 	colab.DELETE("/clientes/:id/mensagens/enviada", ctmensagem.Desmarcar)
@@ -106,6 +111,8 @@ func GetRoutes(r *gin.Engine) {
 	// só administrador
 	adm := v1.Group("", exigirPapel(usuario.PapelAdmin))
 	adm.POST("/clientes", ctcliente.Criar)
+	// confere o token na API Gobrax sem gravar nada (tela de cadastro)
+	adm.POST("/clientes/verificar-token", ctcliente.ConferirToken)
 	adm.PUT("/clientes/:id/token", ctcliente.SalvarToken)
 	adm.DELETE("/clientes/:id", ctcliente.Excluir)
 	adm.GET("/usuarios", ctusuario.Listar)

@@ -19,5 +19,16 @@ func SalvarToken(c *gin.Context) {
 		controller.RetFail(c, "envie o token da API Gobrax no campo token")
 		return
 	}
-	controller.Response(c, mwcliente.Cliente_t{ID: id, Token: req.Token}.SalvarToken(c.Request.Context()))
+	quem := controller.UsuarioLogado(c)
+	controller.Response(c, mwcliente.Cliente_t{ID: id, Token: req.Token, QuemPede: quem.ID, QuemNome: quem.Nome}.SalvarToken(c.Request.Context()))
+}
+
+// ConferirToken: POST /api/v1/clientes/verificar-token {"token"} (só confere na API; não grava)
+func ConferirToken(c *gin.Context) {
+	var req TokenRequest
+	if err := c.ShouldBindJSON(&req); err != nil || utils.ValidateStruct(req) != nil {
+		controller.RetFail(c, "envie o token da API Gobrax no campo token")
+		return
+	}
+	controller.Response(c, mwcliente.Cliente_t{Token: req.Token}.ConferirToken(c.Request.Context()))
 }

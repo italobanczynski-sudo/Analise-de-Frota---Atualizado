@@ -36,6 +36,11 @@ func (m *RepositoryMock_t) ListarMotoristas(ctx context.Context, clienteID int64
 	return a.Get(0).([]diario_repo.RegistroRow_t), a.Error(1)
 }
 
+func (m *RepositoryMock_t) Resumo(ctx context.Context, clienteID int64, ini, fim string) (diario_repo.ResumoRow_t, error) {
+	a := m.Called(ctx, clienteID, ini, fim)
+	return a.Get(0).(diario_repo.ResumoRow_t), a.Error(1)
+}
+
 type DiarioSuite struct {
 	suite.Suite
 	repo *RepositoryMock_t
@@ -173,6 +178,20 @@ func (s *DiarioSuite) TestMotoristaPrincipalContaSoOTempoDentroDoDia() {
 		nomes = append(nomes, x.Motorista)
 	}
 	s.Contains(nomes, regs[0].Motorista, "o principal também tem a linha por vínculo, com o mesmo nome")
+}
+
+func (s *DiarioSuite) TestResumoDoPeriodo() {
+	ctx := context.Background()
+	s.repo.On("Resumo", ctx, int64(3), "2025-12-05", "2026-12-04").Return(diario_repo.ResumoRow_t{DiasRodou: 200, PrimeiroDia: "2026-02-01", Veiculos: 41, Motoristas: 57}, nil)
+	r, err := s.svc.Resumo(ctx, 3, "2025-12-05", "2026-12-04")
+	s.Require().NoError(err)
+	s.Equal(diario.Resumo_t{DiasRodou: 200, PrimeiroDia: "2026-02-01", Veiculos: 41, Motoristas: 57}, r)
+}
+
+func (s *DiarioSuite) TestResumoRecusaPeriodoInvalido() {
+	_, err := s.svc.Resumo(context.Background(), 3, "2026-12-04", "2026-12-01")
+	s.ErrorIs(err, diario.ErrPeriodoInvertido)
+	s.repo.AssertNotCalled(s.T(), "Resumo", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestDiarioSuite(t *testing.T) { suite.Run(t, new(DiarioSuite)) }

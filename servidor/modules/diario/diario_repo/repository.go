@@ -17,6 +17,8 @@ type Repository_I interface {
 	// SubstituirMotoristasDia apaga as linhas dos motoristas do dia e grava as novas, numa transação
 	SubstituirMotoristasDia(ctx context.Context, clienteID int64, dia string, rows []RegistroRow_t) error
 	ListarMotoristas(ctx context.Context, clienteID int64, ini, fim string) ([]RegistroRow_t, error)
+	// Resumo conta dias e veículos que rodaram e motoristas vinculados no período
+	Resumo(ctx context.Context, clienteID int64, ini, fim string) (ResumoRow_t, error)
 }
 
 type Repository_t struct {
@@ -71,4 +73,10 @@ func (r *Repository_t) listar(ctx context.Context, consulta string, clienteID in
 	rows := []RegistroRow_t{}
 	err := r.Db.SelectContext(ctx, &rows, consulta, clienteID, ini, fim)
 	return rows, err
+}
+
+func (r *Repository_t) Resumo(ctx context.Context, clienteID int64, ini, fim string) (ResumoRow_t, error) {
+	var row ResumoRow_t
+	err := r.Db.GetContext(ctx, &row, sqlResumo, clienteID, ini, fim)
+	return row, err
 }

@@ -1,6 +1,11 @@
 package coleta
 
-import "time"
+import (
+	"strings"
+	"time"
+
+	"analisefrota/adapters/gobraxapi"
+)
 
 // Situacao_t é como está a busca automática de um cliente
 type Situacao_t struct {
@@ -33,3 +38,8 @@ const (
 	// a API pediu uma pausa no meio da busca: o que veio está salvo e uma nova tentativa já está agendada
 	SituacaoAguardando = "aguardando"
 )
+
+// TokenRecusado diz se a última busca parou porque a API Gobrax recusou o token do cliente
+func (s Situacao_t) TokenRecusado() bool {
+	return s.Situacao == SituacaoErro && strings.Contains(s.Mensagem, gobraxapi.ErrTokenInvalido.Error())
+}

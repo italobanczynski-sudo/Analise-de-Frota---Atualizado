@@ -37,7 +37,8 @@ func RetFail(status int, msg string) *Response_t { return &Response_t{Status: st
 // erros que o usuário pode corrigir: a mensagem vai como está
 var (
 	errosDeEntrada = []error{
-		cliente.ErrNomeVazio, cliente.ErrNomeLongo, cliente.ErrTokenVazio, cliente.ErrTokenEstranho, cliente.ErrSemToken,
+		cliente.ErrNomeVazio, cliente.ErrNomeLongo, cliente.ErrTokenVazio, cliente.ErrTokenEstranho, cliente.ErrSemToken, cliente.ErrTokenRecusado,
+		base.ErrValorContrato, base.ErrQtdContrato, base.ErrUFDiesel,
 		diario.ErrDiaInvalido, diario.ErrPeriodoInvertido, diario.ErrPeriodoLongo, premiacao.ErrMesInvalido, coleta.ErrDiasColeta,
 		usuario.ErrNome, usuario.ErrEmail, usuario.ErrPapel, usuario.ErrSenhaFraca, usuario.ErrSenhaLonga, usuario.ErrConviteInvalido,
 		usuario.ErrCodigoInvalido, base.ErrColecao, base.ErrID, base.ErrDados, base.ErrGrande,

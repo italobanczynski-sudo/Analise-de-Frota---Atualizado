@@ -17,6 +17,10 @@ type Service_I interface {
 	// Criar grava com um id novo (como o add do painel) e devolve o id
 	Criar(ctx context.Context, colecao string, dados []byte, usuarioID int64) (string, error)
 	Apagar(ctx context.Context, colecao, id string) error
+	// Premissas devolve o contrato e o diesel do cliente (achou = false: ainda não há documento)
+	Premissas(ctx context.Context, nomeCliente string) (Premissas_t, bool, error)
+	// SalvarPremissas grava contrato e/ou diesel do cliente no documento do painel, com o histórico de quem mudou
+	SalvarPremissas(ctx context.Context, nomeCliente string, m MudancaPremissas_t, quem string, usuarioID int64) (Premissas_t, error)
 }
 
 type base_t struct{ repo base_repo.Repository_I }

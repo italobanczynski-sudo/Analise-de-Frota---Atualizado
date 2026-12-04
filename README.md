@@ -23,6 +23,8 @@ A busca na API Gobrax fica no [servidor](servidor/README.md), que puxa os dados 
 ## Plataforma com login (servidor em Go)
 A pasta [servidor/](servidor/README.md) tem a plataforma em Go (padrão Gobrax). Ela busca sozinha os dados da API Gobrax a cada hora, guarda tudo no Postgres (tokens cifrados) e entrega pela API HTTP e por telas com login, perfis (administrador, colaborador e leitor) e gestão de usuários.
 
+Cliente novo entra pela própria plataforma: em Clientes, **Novo cliente** (administrador) confere o token na API Gobrax, cadastra e já começa a busca; o **checklist de implantação** de cada cliente mostra o que falta (histórico, motoristas, contrato, diesel, telefones e gestores).
+
 Ela está no ar no Render. Começo rápido (precisa só do Docker): `cd servidor`, copie `.env.example` para `.env`, rode `docker compose up -d --build` e abra http://localhost:8080. Instalação, variáveis, perfis, API, testes, implantação e backup estão no [README do servidor](servidor/README.md).
 
 ## Hospedagem: atenção

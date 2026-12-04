@@ -30,3 +30,11 @@ type RegistroRow_t struct {
 	PilotoAutomatico       *float64 `db:"piloto_automatico"`
 	FreioMotor             *float64 `db:"freio_motor"`
 }
+
+// ResumoRow_t é o resumo de um período (sqlResumo)
+type ResumoRow_t struct {
+	DiasRodou   int    `db:"dias_rodou"`
+	PrimeiroDia string `db:"primeiro_dia"`
+	Veiculos    int    `db:"veiculos"`
+	Motoristas  int    `db:"motoristas"`
+}

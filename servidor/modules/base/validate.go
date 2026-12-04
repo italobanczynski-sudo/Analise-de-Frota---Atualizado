@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"math"
 	"regexp"
 	"slices"
 )
@@ -14,6 +15,9 @@ var (
 	ErrDados         = errors.New("o documento precisa ser um objeto JSON")
 	ErrGrande        = errors.New("o documento passa de 1 MB; divida a planilha em partes menores")
 	ErrNaoEncontrado = errors.New("documento não encontrado")
+	ErrValorContrato = errors.New("o valor por unidade do contrato precisa ser maior que zero e no máximo R$ 100.000")
+	ErrQtdContrato   = errors.New("as unidades contratadas precisam ser um número inteiro de 1 a 100.000")
+	ErrUFDiesel      = errors.New("estado do diesel desconhecido: use a sigla (ex.: sp) ou br para a média Brasil")
 	idValido         = regexp.MustCompile(`^[A-Za-z0-9._~-]{1,200}$`)
 )
 
@@ -40,3 +44,19 @@ func validarDocumento(colecao, id string, dados []byte) error {
 	}
 	return nil
 }
+
+func validarMudancaPremissas(m MudancaPremissas_t) error {
+	if m.ValorEquip != nil && (*m.ValorEquip <= 0 || *m.ValorEquip > 100000) {
+		return ErrValorContrato
+	}
+	if m.Qtd != nil && (*m.Qtd < 1 || *m.Qtd > 100000 || *m.Qtd != math.Trunc(*m.Qtd)) {
+		return ErrQtdContrato
+	}
+	if uf := normalizarUF(m.UF); m.UF != nil && UFsDiesel[uf] == "" {
+		return ErrUFDiesel
+	}
+	return nil
+}
+
+// ValidarPremissas confere a mudança sem gravar (o cadastro confere antes de criar o cliente)
+func ValidarPremissas(m MudancaPremissas_t) error { return validarMudancaPremissas(m) }

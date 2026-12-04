@@ -16,6 +16,8 @@ var (
 	ErrNaoEncontrado = errors.New("cliente não encontrado")
 	ErrSemToken      = errors.New("este cliente ainda não tem token da API salvo")
 	ErrNomeRepetido  = errors.New("já existe um cliente com esse nome")
+	// a API Gobrax respondeu que o token não vale (401 ou código 61)
+	ErrTokenRecusado = errors.New("a API Gobrax não aceitou este token: confira se ele foi copiado inteiro e se é do cliente certo")
 	tokenValido      = regexp.MustCompile(`^[A-Za-z0-9._\-+/=]+$`)
 )
 

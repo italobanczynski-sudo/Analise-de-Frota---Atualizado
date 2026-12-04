@@ -1,11 +1,21 @@
 # Ajustes do ambiente de teste ponta a ponta (usado por testes/rodar-e2e.sh, projeto Docker separado e banco descartável)
 services:
+  # API Gobrax falsa (testes/api-falsa.conf): o cadastro confere o token e a busca roda sem a API de verdade
+  api-falsa:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./testes/api-falsa.conf:/etc/nginx/conf.d/default.conf:ro
+
   app:
+    depends_on:
+      api-falsa:
+        condition: service_started
     environment:
       # http: o teste fala com o servidor sem HTTPS, então o cookie não pode ser Secure
       URL_PUBLICA: http://localhost:18080
       ORIGENS_PERMITIDAS: http://localhost:18080
       COLETA_AUTOMATICA: "false"
+      GOBRAX_API_BASE: http://api-falsa/api/
       # os usuários do teste são @exemplo.com (o padrão aceita só e-mails da Gobrax)
       DOMINIOS_EMAIL: exemplo.com
       # sem SMTP: nenhum e-mail sai; o código de acesso aparece só no log (o teste o lê de lá)

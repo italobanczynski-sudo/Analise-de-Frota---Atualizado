@@ -80,10 +80,57 @@ confere "pessoa da trava cria a senha" 200 "$(req trava POST /api/v1/auth/convit
 confere "leitor cria a senha" 200 "$(req leitor POST /api/v1/auth/convite '{"token":"'"$TK_LEITOR"'","senha":"'$SENHA'"}')"
 
 echo "== clientes (admin)"
+confere "confere token na API (falsa)" 200 "$(req admin POST /api/v1/clientes/verificar-token '{"token":"Bearer token.de.teste-123"}')"
+contem "token aceito" '"valido":true'
+contem "conta os veículos de ontem" '"veiculos":2'
+contem "conta os que rodaram" '"rodaram":1'
+nao_contem "conferência não devolve o token" "token.de.teste"
+confere "token recusado pela API" 400 "$(req admin POST /api/v1/clientes/verificar-token '{"token":"token.recusado-1"}')"
+contem "explica a recusa" "não aceitou este token"
+confere "conferir sem token" 400 "$(req admin POST /api/v1/clientes/verificar-token '{}')"
+confere "conferir token estranho" 400 "$(req admin POST /api/v1/clientes/verificar-token '{"token":"abc<x>"}')"
+confere "cadastro com token recusado não cria o cliente" 400 "$(req admin POST /api/v1/clientes '{"nome":"Cliente E2E","token":"token.recusado-2"}')"
 confere "admin cadastra cliente com token" 201 "$(req admin POST /api/v1/clientes '{"nome":"Cliente E2E","token":"token.de.teste-123"}')"
 ID_CLI=$(campo id)
 contem "resposta diz tem_token" '"tem_token":true'
+contem "a primeira busca já começou" '"busca_iniciada":true'
+contem "resposta traz a conferência do token" '"conferencia":{"conferido":true'
 nao_contem "token nunca volta na resposta" "token.de.teste"
+confere "cadastro com estado do diesel inválido" 400 "$(req admin POST /api/v1/clientes '{"nome":"Frota UF E2E","uf":"xx"}')"
+confere "cadastro com unidades quebradas" 400 "$(req admin POST /api/v1/clientes '{"nome":"Frota UF E2E","qtd":2.5}')"
+confere "cadastro com contrato e diesel" 201 "$(req admin POST /api/v1/clientes '{"nome":"Frota Contrato E2E","valor_equip":159.9,"qtd":12,"uf":"sp"}')"
+ID_CONTRATO=$(campo id)
+confere "checklist do cliente com contrato" 200 "$(req admin GET /api/v1/clientes/$ID_CONTRATO/implantacao)"
+contem "contrato preenchido" '"chave":"contrato","titulo":"[^"]*","estado":"ok"'
+contem "diesel escolhido" 'Preço da Petrobras: São Paulo'
+contem "sem token fica pendente" '"chave":"token","titulo":"[^"]*","estado":"pendente"'
+contem "busca espera o token" '"chave":"primeira_busca","titulo":"[^"]*","estado":"bloqueado"'
+confere "premissas gravadas aparecem para o painel" 200 "$(req admin GET /api/v1/base/premissas)"
+contem "documento no formato do painel" '"cliente":"Frota Contrato E2E"'
+contem "valor no formato do painel" '"valorEquip":159.9'
+confere "altera só as unidades" 200 "$(req admin PUT /api/v1/clientes/$ID_CONTRATO/premissas '{"qtd":15}')"
+contem "valor que já estava fica" '"valor_equip":159.9'
+confere "premissas sem nada" 400 "$(req admin PUT /api/v1/clientes/$ID_CONTRATO/premissas '{}')"
+confere "premissas com valor zero" 400 "$(req admin PUT /api/v1/clientes/$ID_CONTRATO/premissas '{"valor_equip":0}')"
+confere "premissas de cliente inexistente" 404 "$(req admin PUT /api/v1/clientes/999999/premissas '{"qtd":3}')"
+confere "troca de token recusado" 400 "$(req admin PUT /api/v1/clientes/$ID_CONTRATO/token '{"token":"token.recusado-3"}')"
+confere "checklist: token recusado não foi salvo" 200 "$(req admin GET /api/v1/clientes/$ID_CONTRATO/implantacao)"
+contem "continua sem token" '"chave":"token","titulo":"[^"]*","estado":"pendente"'
+confere "troca de token aceito" 200 "$(req admin PUT /api/v1/clientes/$ID_CONTRATO/token '{"token":"token.de.teste-456"}')"
+contem "troca de token começa a busca" '"busca_iniciada":true'
+nao_contem "troca não devolve o token" "token.de.teste"
+# a primeira busca roda em segundo plano contra a API falsa: em poucos segundos o checklist mostra os dados
+ok_busca=""
+for _ in $(seq 1 40); do
+  req admin GET /api/v1/clientes/$ID_CLI/implantacao >/dev/null
+  if grep -q '"chave":"primeira_busca","titulo":"[^"]*","estado":"ok"' "$TMP/resp"; then ok_busca=1; break; fi
+  sleep 1
+done
+confere "a primeira busca termina e o checklist mostra" 1 "${ok_busca:-0}"
+contem "o checklist conta os itens" '"total":8'
+confere "checklist de todos os clientes" 200 "$(req admin GET /api/v1/clientes/implantacao)"
+contem "lista com o cliente" '"nome":"Cliente E2E"'
+confere "checklist de cliente inexistente" 404 "$(req admin GET /api/v1/clientes/999999/implantacao)"
 confere "cliente sem nome" 400 "$(req admin POST /api/v1/clientes '{"nome":""}')"
 confere "cliente repetido" 409 "$(req admin POST /api/v1/clientes '{"nome":"Cliente E2E"}')"
 confere "admin cadastra cliente sem token" 201 "$(req admin POST /api/v1/clientes '{"nome":"Sem Token E2E"}')"
@@ -195,6 +242,10 @@ confere "leitor não vê os condutores" 403 "$(req leitor GET /api/v1/clientes/$
 confere "leitor não grava telefone" 403 "$(req leitor PUT /api/v1/clientes/$ID_CLI/mensagens/telefone '{"motorista":"X","telefone":"11900000000"}')"
 confere "leitor não cadastra cliente" 403 "$(req leitor POST /api/v1/clientes '{"nome":"Invasor"}')"
 confere "leitor não troca token" 403 "$(req leitor PUT /api/v1/clientes/$ID_CLI/token '{"token":"abc"}')"
+confere "leitor vê o checklist de implantação" 200 "$(req leitor GET /api/v1/clientes/implantacao)"
+confere "leitor vê o checklist de um cliente" 200 "$(req leitor GET /api/v1/clientes/$ID_CLI/implantacao)"
+confere "leitor não confere token" 403 "$(req leitor POST /api/v1/clientes/verificar-token '{"token":"abc"}')"
+confere "leitor não grava contrato" 403 "$(req leitor PUT /api/v1/clientes/$ID_CLI/premissas '{"qtd":3}')"
 confere "leitor não lista usuários" 403 "$(req leitor GET /api/v1/usuarios)"
 confere "leitor não cria usuário" 403 "$(req leitor POST /api/v1/usuarios '{"nome":"X","email":"x2.e2e@exemplo.com","papel":"admin"}')"
 confere "leitor não vira admin" 403 "$(req leitor PUT /api/v1/usuarios/$ID_LEITOR '{"papel":"admin","ativo":true}')"
@@ -222,6 +273,10 @@ echo "== permissões do colaborador"
 confere "colaborador não lista usuários" 403 "$(req colab GET /api/v1/usuarios)"
 confere "colaborador não cadastra cliente" 403 "$(req colab POST /api/v1/clientes '{"nome":"Invasor"}')"
 confere "colaborador não troca token" 403 "$(req colab PUT /api/v1/clientes/$ID_CLI/token '{"token":"abc"}')"
+confere "colaborador não confere token" 403 "$(req colab POST /api/v1/clientes/verificar-token '{"token":"abc"}')"
+confere "colaborador grava contrato e diesel" 200 "$(req colab PUT /api/v1/clientes/$ID_CLI/premissas '{"valor_equip":200,"qtd":3,"uf":"pr"}')"
+confere "colaborador vê o checklist" 200 "$(req colab GET /api/v1/clientes/$ID_CLI/implantacao)"
+contem "contrato do colaborador no checklist" 'R$ 200,00 por unidade'
 confere "colaborador passa do perfil na busca (cliente inexistente)" 404 "$(req colab POST /api/v1/clientes/999999/coleta)"
 
 echo "== senha errada e trava de tentativas"

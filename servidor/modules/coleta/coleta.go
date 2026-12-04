@@ -30,6 +30,8 @@ type Service_I interface {
 	Situacao(ctx context.Context, clienteID int64) (Situacao_t, error)
 	// MarcarInterrompidas: ao subir, nenhuma busca está rodando de verdade; as que ficaram "rodando" foram interrompidas
 	MarcarInterrompidas(ctx context.Context) (int64, error)
+	// Disparar começa a busca do cliente em segundo plano e volta na hora (botão Buscar agora, cadastro, troca de token)
+	Disparar(ctx context.Context, clienteID int64) error
 }
 
 // Deps_t são as dependências da coleta; os testes trocam cada uma por um mock

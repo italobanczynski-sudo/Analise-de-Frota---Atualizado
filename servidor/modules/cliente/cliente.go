@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
+	"analisefrota/adapters/gobraxapi"
 	"analisefrota/common/cripto"
 	"analisefrota/common/utils"
 	"analisefrota/environment"
@@ -23,20 +25,29 @@ type Service_I interface {
 	Token(ctx context.Context, id int64) (string, error)
 	// Excluir apaga o cliente com todos os dados dele; não tem volta
 	Excluir(ctx context.Context, id int64) error
+	// Conferir pergunta à API Gobrax se o token vale (uma chamada, sem gravar nada); recusa explícita = ErrTokenRecusado
+	Conferir(ctx context.Context, token string) (Conferencia_t, error)
 }
 
 type cliente_t struct {
 	repo  cliente_repo.Repository_I
 	chave []byte
+	api   gobraxapi.Estatisticas_I
+	agora func() time.Time
 }
 
 func NewCliente() Service_I {
-	return &cliente_t{repo: cliente_repo.NewRepository(), chave: environment.Cfg.Seguranca.ChaveTokensBytes()}
+	return &cliente_t{repo: cliente_repo.NewRepository(), chave: environment.Cfg.Seguranca.ChaveTokensBytes(), api: gobraxapi.NewClient(), agora: time.Now}
 }
 
-// NewClienteCom recebe o repositório e a chave (usado nos testes)
+// NewClienteCom recebe o repositório e a chave (usado nos testes; sem API, Conferir fica inconclusivo)
 func NewClienteCom(repo cliente_repo.Repository_I, chave []byte) Service_I {
-	return &cliente_t{repo: repo, chave: chave}
+	return &cliente_t{repo: repo, chave: chave, agora: time.Now}
+}
+
+// NewClienteComAPI também recebe a API Gobrax e o relógio (usado nos testes da conferência do token)
+func NewClienteComAPI(repo cliente_repo.Repository_I, chave []byte, api gobraxapi.Estatisticas_I, agora func() time.Time) Service_I {
+	return &cliente_t{repo: repo, chave: chave, api: api, agora: agora}
 }
 
 func (c *cliente_t) Listar(ctx context.Context) ([]Cliente_t, error) {

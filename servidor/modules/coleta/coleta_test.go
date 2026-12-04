@@ -104,6 +104,10 @@ func (m *ClientesMock_t) SalvarToken(ctx context.Context, id int64, token string
 func (m *ClientesMock_t) Excluir(ctx context.Context, id int64) error {
 	return m.Called(ctx, id).Error(0)
 }
+func (m *ClientesMock_t) Conferir(ctx context.Context, token string) (cliente.Conferencia_t, error) {
+	a := m.Called(ctx, token)
+	return a.Get(0).(cliente.Conferencia_t), a.Error(1)
+}
 func (m *ClientesMock_t) Token(ctx context.Context, id int64) (string, error) {
 	a := m.Called(ctx, id)
 	return a.String(0), a.Error(1)
@@ -135,6 +139,10 @@ func (m *DiarioMock_t) MontarMotorista(clienteID int64, dia string, p diario.Pen
 }
 func (m *DiarioMock_t) SalvarMotoristasDia(ctx context.Context, clienteID int64, dia string, regs []diario.Registro_t) error {
 	return m.Called(ctx, clienteID, dia, regs).Error(0)
+}
+func (m *DiarioMock_t) Resumo(ctx context.Context, clienteID int64, ini, fim string) (diario.Resumo_t, error) {
+	a := m.Called(ctx, clienteID, ini, fim)
+	return a.Get(0).(diario.Resumo_t), a.Error(1)
 }
 func (m *DiarioMock_t) ListarMotoristas(ctx context.Context, clienteID int64, ini, fim string) ([]diario.Registro_t, error) {
 	a := m.Called(ctx, clienteID, ini, fim)
@@ -354,6 +362,23 @@ func (s *ColetaSuite) TestAtualizarHojePulaPausaErroENuncaBuscado() {
 
 		s.api.AssertNotCalled(s.T(), "Estatisticas", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	}
+}
+
+func (s *ColetaSuite) TestDispararRecusaClienteSemToken() {
+	s.cli.On("Buscar", mock.Anything, int64(7)).Return(cliente.Cliente_t{ID: 7, Nome: "Sem token"}, nil)
+	s.ErrorIs(s.svc.Disparar(s.ctx, 7), cliente.ErrSemToken)
+}
+
+func (s *ColetaSuite) TestDispararRecusaBuscaRodandoHaPouco() {
+	ini := s.agora.Add(-10 * time.Minute)
+	s.cli.On("Buscar", mock.Anything, int64(8)).Return(cliente.Cliente_t{ID: 8, Nome: "Rodando", TemToken: true}, nil)
+	s.repo.On("Buscar", mock.Anything, int64(8)).Return(coleta_repo.SituacaoRow_t{ClienteID: 8, Situacao: coleta.SituacaoRodando, IniciadaEm: &ini}, nil)
+	s.ErrorIs(s.svc.Disparar(s.ctx, 8), coleta.ErrEmAndamento)
+}
+
+func (s *ColetaSuite) TestDispararClienteInexistente() {
+	s.cli.On("Buscar", mock.Anything, int64(9)).Return(cliente.Cliente_t{}, cliente.ErrNaoEncontrado)
+	s.ErrorIs(s.svc.Disparar(s.ctx, 9), cliente.ErrNaoEncontrado)
 }
 
 func TestColetaSuite(t *testing.T) { suite.Run(t, new(ColetaSuite)) }

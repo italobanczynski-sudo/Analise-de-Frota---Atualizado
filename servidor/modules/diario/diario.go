@@ -25,6 +25,8 @@ type Service_I interface {
 	// SalvarMotoristasDia substitui as linhas dos motoristas do dia
 	SalvarMotoristasDia(ctx context.Context, clienteID int64, dia string, regs []Registro_t) error
 	ListarMotoristas(ctx context.Context, clienteID int64, ini, fim string) ([]Registro_t, error)
+	// Resumo conta, no período, os dias e veículos que rodaram, o primeiro dia com dado e os motoristas vinculados
+	Resumo(ctx context.Context, clienteID int64, ini, fim string) (Resumo_t, error)
 }
 
 type diario_t struct {
@@ -192,4 +194,15 @@ func deRow(r diario_repo.RegistroRow_t) Registro_t {
 		Embalo: r.Embalo, MotorOcioso: r.MotorOcioso, PressaoAcelerador: r.PressaoAcelerador, ExcessoRotacao: r.ExcessoRotacao,
 		TempoExcessoVelocidade: r.TempoExcessoVelocidade, PilotoAutomatico: r.PilotoAutomatico, FreioMotor: r.FreioMotor,
 	}
+}
+
+func (d *diario_t) Resumo(ctx context.Context, clienteID int64, ini, fim string) (Resumo_t, error) {
+	if err := validarPeriodo(ini, fim); err != nil {
+		return Resumo_t{}, err
+	}
+	r, err := d.repo.Resumo(ctx, clienteID, ini, fim)
+	if err != nil {
+		return Resumo_t{}, err
+	}
+	return Resumo_t{DiasRodou: r.DiasRodou, PrimeiroDia: r.PrimeiroDia, Veiculos: r.Veiculos, Motoristas: r.Motoristas}, nil
 }

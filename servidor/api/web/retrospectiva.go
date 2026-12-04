@@ -68,8 +68,10 @@ func RetrospectivaIndisponivel(c *gin.Context, status int, msg string) {
 	cabecalhosRetro(c)
 	pg := `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
 		`<meta name="robots" content="noindex, nofollow"><title>Retrospectiva indisponível</title><style>` +
-		`body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0c;color:#f6f3ea;font:16px/1.5 system-ui,sans-serif}` +
-		`main{max-width:420px;padding:32px 20px;text-align:center}h1{font-size:22px;margin:0 0 8px;color:#ffc72c}p{margin:0;opacity:.85}` +
+		// Eixo, o design system da Gobrax: fundo cinza, card branco com hairline, título em tinta principal
+		`body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F1F3F4;color:#3C4043;font:13.5px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}` +
+		`main{box-sizing:border-box;width:min(420px,calc(100% - 32px));padding:24px;background:#fff;border:1px solid #E3E6E8;border-radius:12px}` +
+		`h1{font-size:18px;line-height:1.3;letter-spacing:-.01em;margin:0 0 8px;color:#202124}p{margin:0}p+p{color:#5F6368;font-size:12px}` +
 		`</style></head><body><main><h1>Retrospectiva indisponível</h1><p>` + html.EscapeString(msg) +
 		`.</p><p style="margin-top:12px">Peça um link novo para quem enviou.</p></main></body></html>`
 	c.Data(status, "text/html; charset=utf-8", []byte(pg))

@@ -49,12 +49,13 @@ const retroIndSel=r=>Array.isArray(S.u.retroInds)?S.u.retroInds:((r&&r.indicador
 /* primeiro e último dia (índices) do período da retrospectiva */
 function diasRetro(ref){const [a,m,t]=iniRetro(ref);const ini=dIdx(a+'-'+String(m).padStart(2,'0')+'-01');return[ini,Math.round(Date.UTC(a,m-1+tamRetro(t),1)/DAY)-1]}
 /* desde o início do projeto Gobrax até o fim do período: a mesma linha de base da tela Estudo do projeto
-   (km rodados ÷ km/L da base − litros usados), a nota da premiação no primeiro mês com nota e a produtividade */
+   (cada veículo: km rodados ÷ o km/L dele no mês de base − litros usados), a nota da premiação no primeiro mês com nota
+   e a produtividade */
 function retroProjeto(C,ref,r){
   const B=baseOf(C.cid);if(!B||!B.base)return null;
   const [ini,fim]=diasRetro(ref);if(fim<B.ps)return null;
   const per=metrics(C.cid,ST,Math.max(ini,B.ps),fim),tudo=metrics(C.cid,ST,B.ps,fim);
-  const lit=m=>m&&m.km?m.km/B.base-m.l:null;
+  const lit=m=>{if(!m||!m.km)return null;const rs=validRecs(C.cid,ST).filter(x=>x.t>=m.from&&x.t<=m.to);return litBase(rs,B.veh).lit};
   const meses=((C.st&&C.st.months)||[]).filter(m=>m.ym<=dIso(fim).slice(0,7)&&m.score!=null&&isFinite(m.score));
   const n=v=>v!=null&&isFinite(v)?Math.round(v*100)/100:null;
   const litT=lit(tudo);
@@ -118,7 +119,7 @@ function retroRef(){
 function retroLinkCard(C,ref,rot){
   if(!podeEditarContrato())return`<div class="card rise stack">${cardH('Link para o cliente','Só colaborador e administrador geram o link.')}</div>`;
   const x=retroLinks(C),novo=RLINK_NOVO&&RLINK_NOVO.cid===C.def.srvId?RLINK_NOVO:null;
-  const lista=(x.l||[]).slice(0,8).map(l=>`<div class="li" style="gap:8px;align-items:center"><span style="flex:1;min-width:0"><b>${esc(rotRetro(l.periodo))}</b><span class="xs muted"> · ${l.com_nomes?'com nomes':'sem nomes'} · ${l.ativo?'vale até '+fmt.dmy(String(l.expira_em).slice(0,10)):l.revogado_em?'revogado':'vencido'} · ${fmt.n(l.acessos)} ${l.acessos===1?'acesso':'acessos'}</span></span>${l.ativo?`<button class="btn sm ghost" data-act="retro-revogar" data-v="${l.id}">Revogar</button>`:''}</div>`).join('');
+  const lista=(x.l||[]).slice(0,8).map(l=>`<div class="li" style="gap:8px;align-items:center"><span style="flex:1;min-width:0"><b>${esc(rotRetro(l.periodo))}</b><span class="xs muted"> · ${l.com_nomes?'com nomes':'sem nomes'} · ${l.ativo?'vale até '+fmt.dmy(String(l.expira_em).slice(0,10)):l.revogado_em?'revogado':'vencido'} · ${fmt.n(l.acessos)} ${l.acessos===1?'acesso':'acessos'}</span></span>${l.ativo?`<button class="btn sm ghost danger" data-act="retro-revogar" data-v="${l.id}">Revogar</button>`:''}</div>`).join('');
   return`<div class="card rise stack">${cardH('Link para o cliente',`O cliente abre no celular, sem login, e vê só a retrospectiva de ${esc(rot)}`)}
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
       <select class="inp" id="retro-dias" style="width:auto" aria-label="Validade do link"><option value="7">Vale 7 dias</option><option value="30" selected>Vale 30 dias</option><option value="90">Vale 90 dias</option></select>
@@ -132,7 +133,9 @@ function retroLinkCard(C,ref,rot){
     ${x.err?`<div class="xs muted">Links: ${esc(x.err)}</div>`:lista?`<div class="stack" style="gap:2px"><div class="tag">Links gerados</div>${lista}</div>`:''}
   </div>`;
 }
-function vRetro(C){
+/* a tela segue o Eixo, o design system da Gobrax (escopo .eixo no style.css) */
+function vRetro(C){return`<div class="eixo">${vRetroCorpo(C)}</div>`}
+function vRetroCorpo(C){
   const {tipo,ref,ult}=retroRef(),rot=rotRetro(ref),pal=palavraRetro(tipo);RETRO_ATUAL=null;
   const seg=segHtml(RETRO_TIPOS,tipo,'retro-tipo');
   const nav=`<div class="row" style="gap:8px;flex-wrap:wrap">${seg}<div class="row"><button class="btn sm ghost" data-act="retro-mes" data-v="-1" aria-label="Período anterior" style="transform:scaleX(-1)">${ico('chev',14)}</button><b style="min-width:170px;text-align:center">${esc(rot)}</b><button class="btn sm ghost" data-act="retro-mes" data-v="1" aria-label="Próximo período"${ref>=ult?' disabled':''}>${ico('chev',14)}</button></div></div>`;
@@ -152,14 +155,14 @@ function vRetro(C){
     atencao:'nenhum indicador piorou',serie:'menos de 3 meses com nota',evolucao:'ninguém subiu a nota'};
   const nSel=RETRO_TELAS.filter(([k])=>disp[k]&&sel.includes(k)).length;
   /* o que entra dentro das telas de projeto e de indicadores (só aparece com a tela marcada) */
-  const sub=(itens,act,marcados)=>`<div class="stack" style="gap:4px;margin:0 0 4px 26px;padding-left:10px;border-left:2px solid var(--line)">${itens.map(([k,t])=>`<label class="xs" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" data-act="${act}" data-v="${esc(k)}"${marcados.includes(k)?' checked':''}> ${esc(t)}</label>`).join('')}</div>`;
+  const sub=(itens,act,marcados)=>`<div class="stack retro-sub" style="gap:4px">${itens.map(([k,t])=>`<label class="xs" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" data-act="${act}" data-v="${esc(k)}"${marcados.includes(k)?' checked':''}> ${esc(t)}</label>`).join('')}</div>`;
   const subItens=k=>k==='projeto'&&d.projeto?sub(RETRO_PJ,'retro-pj',retroPjSel()):k==='indicadores'&&(r.indicadores||[]).length?sub(r.indicadores.map(i=>[i.chave,i.rotulo]),'retro-ind',retroIndSel(r)):'';
   const telas=`<div class="card rise stack">${cardH('O que mandar ao cliente',`${nSel} tela${nSel===1?'':'s'} com dado escolhida${nSel===1?'':'s'} · a abertura e o encerramento sempre vão`)}
     <div class="stack" style="gap:6px">${RETRO_TELAS.map(([k,t])=>`<label class="sm" style="display:flex;gap:8px;align-items:center;cursor:pointer${disp[k]?'':';opacity:.55'}"><input type="checkbox" data-act="retro-tela" data-v="${k}"${sel.includes(k)?' checked':''}> ${esc(t)}${disp[k]?'':` <span class="xs muted">(fica de fora: ${esc(porque[k]||'sem dado no '+pal)})</span>`}</label>${sel.includes(k)?subItens(k):''}`).join('')}</div>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm ghost" data-act="retro-telas" data-v="1">Marcar tudo</button><button class="btn sm ghost" data-act="retro-telas" data-v="0">Desmarcar tudo</button></div>
     <div class="xs muted">Vale para a prévia, o arquivo baixado e o link gerado. Diesel e economia em reais usam o preço das Regras.</div></div>`;
   return head+`<div class="grid g-main" style="align-items:start">
-  <div class="card rise" style="padding:0;overflow:hidden;background:#0b0b0c"><iframe id="retro-frame" title="Retrospectiva de ${esc(rot)}" sandbox="allow-scripts" allow="fullscreen; autoplay" srcdoc="${esc(RETRO_ATUAL.html)}" style="display:block;width:100%;height:min(78vh,760px);border:0"></iframe></div>
+  <div class="card rise retro-prev"><iframe id="retro-frame" title="Retrospectiva de ${esc(rot)}" sandbox="allow-scripts" allow="fullscreen; autoplay" srcdoc="${esc(RETRO_ATUAL.html)}" style="display:block;width:100%;height:min(78vh,760px);border:0"></iframe></div>
   <div class="stack">
   <div class="card rise stack">${cardH('Com os dados do cliente',`${fmt.n(r.veiculos)} veículos · ${fmt.n(r.condutores)} condutores · ${fmt.n(r.km)} km em ${esc(rot)}`)}
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm primary" data-act="retro-full">Tela cheia</button><button class="btn sm ghost" data-act="retro-baixar">${ico('download',14)} Baixar arquivo</button></div>

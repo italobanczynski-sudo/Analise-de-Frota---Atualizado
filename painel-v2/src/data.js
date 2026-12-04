@@ -34,7 +34,7 @@ const FIRST=['Adalberto','Benedito','Caio','Davi','Edgar','Fabrício','Geraldo',
 const LAST=['Almeida','Barros','Cardoso','Duarte','Esteves','Furtado','Guedes','Holanda','Jardim','Klein','Lacerda','Medeiros','Nogueira','Ornelas','Pacheco','Queiroz','Rezende','Siqueira','Teles','Uchoa','Vasques','Xavier','Zanetti','Amaral','Bastos','Caldas','Dantas','Fontes','Godoy','Lima'];
 const FILIAIS=['Matriz','Filial Sul','Filial Norte'];
 
-const DEFAULT_RULES={minKmpl:1.0,maxKmpl:7.0,maxKmDay:1200,minKmEval:30,wUso:24,wEng:19,wNota:19,wCons:14,wCrit:9,wRoi:15,bandAlto:60,bandMedio:35,concPerda:50,idleLph:5,idleMeta:10,diasCobranca:30,difPequena:3,kmDiaMuda:15,mixMin:85,veicMuda:10,minCmpPct:50,bonusMin:70,bonusRate:0.02,diesel:7.26,defUnit:159.9};
+const DEFAULT_RULES={minKmpl:1.0,maxKmpl:7.0,maxKmDay:1200,minKmEval:30,wUso:24,wEng:19,wNota:19,wCons:14,wCrit:9,wRoi:15,bandAlto:60,bandMedio:35,concPerda:50,idleLph:5,idleMeta:10,diasCobranca:30,difPequena:3,kmDiaMuda:15,mixMin:85,veicMuda:10,minCmpPct:50,bonusMin:70,bonusRate:0.02,diesel:7.26,defUnit:159.9,minDiasCmp:3,minKmBase:300};
 
 function moodFn(mood,start){
   const peak=T0-9;
@@ -334,16 +334,18 @@ function premFleet(prem,from,to){
   const ant=prem.map(p=>p.mes).filter(m=>m&&m<ini&&m>=prevMonth(prevMonth(ini))).sort().pop();
   const x=ant?calc(ant,ant):null;return x?{...x,stale:true}:null;
 }
-function metrics(cid,store,from,to,vehFilter){
-  /* com filtro não guarda no cache: a chave seria o texto da função (x=>x===id é igual para todos os ids) */
-  const key=vehFilter?null:['m',cid,from,to,DB.ver].join('|');if(key&&DB.cache.has(key))return DB.cache.get(key);
+function metrics(cid,store,from,to,vehFilter,days){
+  /* com filtro não guarda no cache: a chave seria o texto da função (x=>x===id é igual para todos os ids).
+     days (opcional): só estes dias do intervalo, para comparar por dias equivalentes (veja resolvePeriod) */
+  const key=vehFilter?null:['m',cid,from,to,days?days.join(','):'',DB.ver].join('|');if(key&&DB.cache.has(key))return DB.cache.get(key);
   let rs=validRecs(cid,store).filter(r=>r.t>=from&&r.t<=to);
+  if(days){const ds=new Set(days);rs=rs.filter(r=>ds.has(r.t))}
   if(vehFilter)rs=rs.filter(r=>vehFilter(r.veh));
-  const m=aggregate(rs);m.len=to-from+1;m.from=from;m.to=to;m.cid=cid;
+  const m=aggregate(rs);m.len=days?days.length:to-from+1;m.from=from;m.to=to;m.cid=cid;
   const by={};for(const r of rs)(by[r.veh]=by[r.veh]||[]).push(r);
   m.byVeh={};for(const id in by){const a=aggregate(by[id]);a.id=id;m.byVeh[id]=a}
   m.active=Object.keys(by).length;
-  const days=new Set(rs.map(r=>r.t));m.dataDays=days.size;
+  m.dataDays=new Set(rs.map(r=>r.t)).size;
   const f=DB.fleets[cid];m.total=f.vehicles.length;
   /* Nota Gobrax da frota = a mesma conta da tela Premiação ("Performance média"): média simples das notas dos motoristas
      no(s) mês(es) do período. Vale mesmo quando a API não diz quem dirigia cada veículo. Só para a frota inteira:
@@ -366,6 +368,16 @@ function weeklySeries(cid,store,from,to){
   return out;
 }
 
+/* ---------- Dias comparáveis: sem domingo nem feriado nacional ----------
+   Feriados nacionais fixos, mais os que dependem da Páscoa (Carnaval segunda e terça, Sexta-feira Santa, Corpus Christi):
+   nesses dias a operação muda e o consumo e os km não se comparam com um dia comum. */
+function pascoa(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mes=Math.floor((h+l-7*m+114)/31),dia=(h+l-7*m+114)%31+1;return Math.round(Date.UTC(y,mes-1,dia)/DAY)}
+const FER_FIXOS=['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'];
+const ferCache={};
+function feriadosDo(y){if(ferCache[y])return ferCache[y];const p=pascoa(y);const s=new Set(FER_FIXOS.map(md=>dIdx(y+'-'+md)));[p-48,p-47,p-2,p+60].forEach(t=>s.add(t));return ferCache[y]=s}
+const ehFeriado=t=>feriadosDo(new Date(t*DAY).getUTCFullYear()).has(t);
+const diaComparavel=t=>wdOf(t)!==0&&!ehFeriado(t);
+
 /* ---------- Períodos ---------- */
 function resolvePeriod(st,hoje){
   /* hoje: só para teste (dia em número); na tela é sempre T0 */
@@ -376,26 +388,30 @@ function resolvePeriod(st,hoje){
     const ok=s=>/^\d{4}-\d\d-\d\d$/.test(String(s||''));from=ok(p.from)?dIdx(p.from):H-29;to=ok(p.to)?dIdx(p.to):H;
     if(from>to){const x=from;from=to;to=x}}
   else{const d=new Date(H*DAY);from=dIdx(d.toISOString().slice(0,8)+'01')}
-  const len=to-from+1;let cf,ct,cl;
-  if(st.compare==='mes'){
-    /* mês anterior = os MESMOS DIAS um mês antes (dia limitado ao fim daquele mês), sem encostar no período atual.
-       Mês atual de 01/12 a 05/12 compara com 01/11 a 05/11; de 01/03 a 31/03, com 01/02 a 28/02 (ou 29/02).
-       Antes, "Mês atual" comparava com o mês anterior inteiro e "7 dias" com ~55 dias. */
-    const back=t=>{const x=new Date(t*DAY),y=x.getUTCFullYear(),m=x.getUTCMonth(),fimAnt=new Date(Date.UTC(y,m,0)).getUTCDate();return Math.round(Date.UTC(y,m-1,Math.min(x.getUTCDate(),fimAnt))/DAY)};
-    cf=back(from);ct=Math.min(back(to),from-1);
-    cl='mesmos dias do mês anterior ('+fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct))+')'}
-  else{ct=from-1;cf=ct-len+1;cl='período anterior ('+fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct))+')'}
-  return{from,to,len,cf,ct,clen:ct-cf+1,label:fmt.dm(dIso(from))+' a '+fmt.dm(dIso(to)),cmpLabel:cl,cmpArt:(st.compare==='mes'?'os ':'o ')+cl};
+  const len=to-from+1;
+  /* comparação por dias equivalentes: o período anterior volta um número inteiro de semanas (o mesmo dia da semana);
+     "mês anterior" volta 4 semanas (5 se o período passa de 28 dias), "período anterior" volta o próprio tamanho
+     arredondado para semanas. Entram na comparação só os pares de dias em que os DOIS lados são dia comparável
+     (sem domingo nem feriado). Com menos de rules.minDiasCmp pares, a variação fica "sem dado".
+     Antes: 01–03/12 (ter–qui) era comparado com 01–03/11 (domingo, Finados e terça). */
+  const sem=Math.ceil(len/7)*7,shift=st.compare==='mes'?Math.max(28,sem):sem;
+  const cf=from-shift,ct=to-shift,eqCur=[],eqPrev=[];
+  for(let t=from;t<=to;t++)if(diaComparavel(t)&&diaComparavel(t-shift)){eqCur.push(t);eqPrev.push(t-shift)}
+  const minD=(st.rules||ST.rules||DEFAULT_RULES).minDiasCmp||DEFAULT_RULES.minDiasCmp,cmpOk=eqCur.length>=minD;
+  const per=fmt.dm(dIso(cf))+' a '+fmt.dm(dIso(ct)),fora=len-eqCur.length;
+  const cl=(st.compare==='mes'?'mesmos dias da semana do mês anterior ('+per+')':'período anterior, mesmos dias da semana ('+per+')')+
+    (fora?', sem domingos e feriados':'');
+  return{from,to,len,cf,ct,clen:eqPrev.length,eqCur,eqPrev,cmpOk,minDiasCmp:minD,label:fmt.dm(dIso(from))+' a '+fmt.dm(dIso(to)),cmpLabel:cl,cmpArt:(st.compare==='mes'?'os ':'o ')+cl};
 }
 
 /* ---------- Índice de risco (regras da plataforma) ---------- */
-function health(cur,prev,rules,cov,dcur){
+function health(cur,prev,rules,cov,dcur,P){
   const S=[];const pct=(c,p)=>p?(c-p)/p*100:null;
   const cd=cur.km/cur.len,pd=prev.km/prev.len;
   const short=prev.dataDays<prev.len*rules.minCmpPct/100;const shortTxt='Base de comparação curta ('+prev.dataDays+' de '+prev.len+' dias com dado). Sinal fora do índice';
   if(short){S.push({k:'uso',label:'Uso da frota',w:rules.wUso,risk:null,txt:shortTxt});S.push({k:'eng',label:'Engajamento dos motoristas',w:rules.wEng,risk:null,txt:shortTxt})}
   else{
-  if(prev.km>0&&cur.km>=0){const ch=pct(cd,pd);S.push({k:'uso',label:'Uso da frota',w:rules.wUso,risk:ch>=0?0:clamp(-ch*3,0,100),txt:'Km por dia do calendário '+fmt.sp(ch)+' vs. período anterior'})}else S.push({k:'uso',label:'Uso da frota',w:rules.wUso,risk:null,txt:'Sem base de comparação'});
+  if(prev.km>0&&cur.km>=0){const ch=pct(cd,pd);S.push({k:'uso',label:'Uso da frota',w:rules.wUso,risk:ch>=0?0:clamp(-ch*3,0,100),txt:'Km por dia comparável '+fmt.sp(ch)+' vs. os mesmos dias da semana antes'})}else S.push({k:'uso',label:'Uso da frota',w:rules.wUso,risk:null,txt:'Sem base de comparação'});
   /* veículos ativos (contagem distinta) só se comparam entre janelas de tamanho parecido: 1 dia do mês atual contra
      30 do mês anterior derrubava o "ativos" e subia o risco todo início de mês. Nesses casos vale só a taxa diária. */
   if(prev.n>0){const a=pct(cur.n/cur.len,prev.n/prev.len),cmpAt=cur.len>=prev.len*0.8&&cur.len<=prev.len*1.25,b=cmpAt?pct(cur.active,prev.active):null;const part=x=>x!=null&&x<0?clamp(-x*2.8,0,100):0;
@@ -423,39 +439,52 @@ function health(cur,prev,rules,cov,dcur){
 
 /* ---------- Oportunidades / ganhos e perdas ---------- */
 function quant(arr,q){const a=arr.filter(x=>x!=null&&isFinite(x)).sort((x,y)=>x-y);if(!a.length)return null;const p=(a.length-1)*q;const lo=Math.floor(p),hi=Math.ceil(p);return a[lo]+(a[hi]-a[lo])*(p-lo)}
-function opportunities(cur,prev,price){
+function opportunities(cur,prev,price,curEq){
   const vs=Object.values(cur.byVeh).filter(v=>v.km>150&&v.kmpl);
   const ref=quant(vs.map(v=>v.kmpl),0.75);
   const worse=ref?vs.filter(v=>v.kmpl<ref).map(v=>({id:v.id,kmpl:v.kmpl,money:(v.l-v.km/ref)*price})).sort((a,b)=>b.money-a.money):[];
   const potential=worse.reduce((a,v)=>a+v.money,0);
-  const fell=[];for(const v of vs){const p=prev.byVeh[v.id];if(p&&p.kmpl&&p.km>150){const ch=(v.kmpl-p.kmpl)/p.kmpl*100;if(ch<-2)fell.push({id:v.id,from:p.kmpl,to:v.kmpl,ch})}}
+  /* quem piorou: o veículo nos dias equivalentes contra ele mesmo no período anterior */
+  const ve=curEq?Object.values(curEq.byVeh).filter(v=>v.km>150&&v.kmpl):vs;
+  const fell=[];for(const v of ve){const p=prev.byVeh[v.id];if(p&&p.kmpl&&p.km>150){const ch=(v.kmpl-p.kmpl)/p.kmpl*100;if(ch<-2)fell.push({id:v.id,from:p.kmpl,to:v.kmpl,ch})}}
   fell.sort((a,b)=>a.ch-b.ch);
   const kdRef=quant(vs.map(v=>v.kmDay),0.75);const low=kdRef?vs.filter(v=>v.kmDay<kdRef*0.8).sort((a,b)=>a.kmDay-b.kmDay):[];
   const brRef=quant(vs.map(v=>v.br100),0.25);const brW=brRef!=null?vs.filter(v=>v.br100!=null&&v.br100>brRef).length:0;
   return{ref,worse,potential,fell,evaluated:vs.length,kdRef,low,brRef,brW};
 }
 /* ---------- Diesel economizado: a regra oficial (item 1) ----------
-   litros que a frota gastaria no consumo da linha de base do projeto nos mesmos km − litros realmente gastos, × preço do diesel.
-   A linha de base é a do Estudo: primeiras 4 semanas do acompanhamento (com menos de 8 semanas, a primeira metade). */
+   litros que cada veículo gastaria no PRÓPRIO consumo da linha de base nos mesmos km − litros realmente gastos, × preço do diesel.
+   Linha de base: o primeiro mês cheio do acompanhamento (o mês de implantação, pela metade, não entra), por veículo:
+   comparar cada caminhão com a média da frota transformava diferença de perfil (um veículo de 6 km/l numa frota de 3)
+   em "ganho". Veículo com menos de rules.minKmBase km no mês de base fica sem linha de base e fora da conta (sem dado). */
+function mesBase(ps){const d=new Date(ps*DAY);let y=d.getUTCFullYear(),m=d.getUTCMonth();if(d.getUTCDate()!==1){m++;if(m>11){m=0;y++}}
+  return[Math.round(Date.UTC(y,m,1)/DAY),Math.round(Date.UTC(y,m+1,1)/DAY)-1]}
 function baseOf(cid){
-  cid=realCid(cid); /* motoristas usam a mesma linha de base da frota */
   const k='base|'+cid+'|'+DB.ver;if(DB.cache.has(k))return DB.cache.get(k);
-  const def=CLIENT_DEFS.find(c=>c.id===cid);const ps=dIdx(def.start);const len=T0-ps+1;const half=ps+Math.floor(len/2)-1;
-  /* "menos de 8 semanas": contar semanas do calendário (com as pontas parciais) chega a 8 com só 44 dias, e aí as
-     primeiras e as últimas 4 semanas se sobrepunham (a base entrava no "agora"). Curto = menos de 56 dias. */
-  const curto=len<56;
-  const pIni=curto?[ps,half]:[ps,ps+27],pAgora=curto?[half+1,T0]:[T0-27,T0];
-  const first=metrics(cid,ST,pIni[0],pIni[1]);
-  const o={ps,len,half,curto,pIni,pAgora,rotIni:curto?'primeira metade do período':'primeiras 4 semanas',rotAgora:curto?'segunda metade':'últimas 4 semanas',first,base:first.kmpl||null};
-  o.rotulo=o.base?`vs. linha de base do projeto (${fmt.dm(dIso(pIni[0]))} a ${fmt.dm(dIso(pIni[1]))}, ${fmt.n(o.base,2)} km/l)`:'sem linha de base';
+  const rc=realCid(cid),def=CLIENT_DEFS.find(c=>c.id===rc);const ps=dIdx(def.start),len=T0-ps+1;
+  const pIni=mesBase(ps),cheio=pIni[1]<=T0,mi=new Date(pIni[0]*DAY),nomeMes=MESES[mi.getUTCMonth()]+'/'+mi.getUTCFullYear();
+  const pAgora=[Math.max(T0-27,pIni[1]+1),T0];
+  /* consumo de cada veículo (ou de cada motorista, na visão por motorista) no mês de base */
+  const veh={};let first=null;
+  if(cheio){first=metrics(rc,ST,pIni[0],pIni[1]);const fm=cid===rc?first:metrics(cid,ST,pIni[0],pIni[1]);
+    for(const id in fm.byVeh){const a=fm.byVeh[id];if(a.km>=ST.rules.minKmBase&&a.kmpl)veh[id]=a.kmpl}}
+  const nVeh=Object.keys(veh).length;
+  const o={ps,len,pIni,pAgora,cheio,nomeMes,veh,nVeh,rotIni:'mês cheio de '+nomeMes,rotAgora:'últimas 4 semanas',first,base:nVeh&&first?first.kmpl:null};
+  o.rotulo=nVeh?`vs. o consumo de cada veículo em ${nomeMes} (mês cheio de base)`
+    :!cheio?`sem linha de base: o primeiro mês cheio (${nomeMes}) ainda não fechou`
+    :`sem linha de base: nenhum veículo rodou ${ST.rules.minKmBase} km em ${nomeMes}`;
   DB.cache.set(k,o);return o;
 }
+/* litros a menos (ou a mais) de um conjunto de registros, cada um contra a linha de base do próprio veículo */
+function litBase(recs,veh){let lit=0,km=0,l=0,kmSem=0;for(const r of recs){const b=veh[r.veh];if(b){lit+=r.km/b-r.l;km+=r.km;l+=r.l}else kmSem+=r.km}return{lit,km,l,kmSem,gast:lit+l}}
 /* economia de um conjunto de registros (período, mês, veículo) contra a linha de base; sem base = sem dado */
-function econOf(m,price){const b=baseOf(m.cid);if(!b.base||!m.km)return{base:b.base,lit:b.base?0:null,money:b.base?0:null,b};const lit=m.km/b.base-m.l;return{base:b.base,lit,money:lit*price,b}}
+function econOf(m,price){const b=baseOf(m.cid);if(!b.base||!m.km)return{base:b.base,lit:b.base?0:null,money:b.base?0:null,b,kmSem:0,kmCom:0};
+  let lit=0,kmCom=0,lCom=0,kmSem=0;for(const id in m.byVeh){const v=m.byVeh[id],bv=b.veh[id];if(!v.km)continue;if(bv){lit+=v.km/bv-v.l;kmCom+=v.km;lCom+=v.l}else kmSem+=v.km}
+  return{base:b.base,lit,money:lit*price,b,kmSem,kmCom,lCom}}
 /* contribuição de cada veículo para o número oficial: a soma de todos é exatamente a economia da frota no período */
 function gainsLosses(cur,prev,price){
   const b=baseOf(cur.cid);if(!b.base)return[];const out=[];
-  for(const id in cur.byVeh){const v=cur.byVeh[id];if(!v.km)continue;const saved=v.km/b.base-v.l;out.push({id,money:saved*price,liters:saved,from:b.base,to:v.kmpl,km:v.km})}
+  for(const id in cur.byVeh){const v=cur.byVeh[id],bv=b.veh[id];if(!v.km||!bv)continue;const saved=v.km/bv-v.l;out.push({id,money:saved*price,liters:saved,from:bv,to:v.kmpl,km:v.km})}
   out.sort((a,b)=>b.money-a.money);return out;
 }
 /* a mesma conta contra o próprio veículo no período de comparação: sempre rotulada "vs. período anterior" */
@@ -473,7 +502,7 @@ function concOf(gl,rules){
 }
 /* confiança da linha de base (item 6): só sinaliza, não ajusta o número */
 function confOf(cid,cur,rules){
-  const b=baseOf(cid);const f=b.first;if(!b.base)return{nivel:'sem dado',avisos:['Sem linha de base: o início do acompanhamento não tem consumo válido.'],b,f,cur};
+  const b=baseOf(cid);const f=b.first;if(!b.base)return{nivel:'sem dado',avisos:[b.rotulo.replace(/^sem/,'Sem')+'.'],b,f,cur};
   const avisos=[];const dk=cur.kmpl&&b.base?(cur.kmpl-b.base)/b.base*100:null;
   if(dk!=null&&Math.abs(dk)<rules.difPequena)avisos.push(`Diferença de consumo pequena (${fmt.sp(dk)}, abaixo de ${rules.difPequena}%): o resultado pode estar dentro da variação normal da operação.`);
   const kd=f.kmDay&&cur.kmDay?(cur.kmDay-f.kmDay)/f.kmDay*100:null;
@@ -493,36 +522,43 @@ function vehStatus(cur,prev,id){
 /* ---------- Estudo do projeto ---------- */
 function study(cid,store,price){
   const def=CLIENT_DEFS.find(c=>c.id===cid);const ct=contratoDe(def);
-  /* linha de base igual à do painel clássico (baseOf): com 8 semanas ou mais, início = primeiras 4 semanas e agora = últimas 4;
-     com menos, a primeira e a segunda metade do período. Sem consumo válido na base, o estudo fica "sem dado". */
-  const B=baseOf(cid);const {ps,len,half,pIni,pAgora,rotIni,rotAgora,first}=B;
+  /* linha de base (baseOf): o consumo de cada veículo no primeiro mês cheio; agora = últimas 4 semanas.
+     Sem nenhum veículo com linha de base, o estudo fica "sem dado". */
+  const B=baseOf(cid);const {ps,len,pIni,pAgora,rotIni,rotAgora,first}=B;const half=null;
   if(!B.base)return{noBase:true,ct,mens:ct.unit*ct.units,ps,len,pIni,rotIni,econ:null,inv:null,pays:null,months:[],weeks:[],days:[]};
   const base=B.base;
   const mens=ct.unit*ct.units;const months=[];
   let cum=0,cumI=0;const weeks=[];
   const recs=validRecs(cid,store).filter(r=>r.t>=ps);
+  /* litros a menos de cada dia, cada veículo contra a própria linha de base (a soma por mês, semana ou dia sai daqui) */
+  const porDia={};for(const r of recs)(porDia[r.t]=porDia[r.t]||[]).push(r);
+  const litDe=(a,b)=>{const o={lit:0,km:0,l:0,kmSem:0,gast:0};for(let t=a;t<=b;t++){const x=porDia[t];if(!x)continue;const y=litBase(x,B.veh);o.lit+=y.lit;o.km+=y.km;o.l+=y.l;o.kmSem+=y.kmSem;o.gast+=y.gast}return o};
   const monthsMap={};
   for(const r of recs){const ym=r.date.slice(0,7);const m=monthsMap[ym]=monthsMap[ym]||{ym,km:0,l:0,sc:0,sk:0,vd:0,days:new Set()};m.km+=r.km;m.l+=r.l;m.vd++;if(r.sc!=null){m.sc+=r.sc*r.km;m.sk+=r.km}m.days.add(r.t)}
   /* investimento por dia = mensalidade ÷ dias daquele mês (como no clássico): a soma dos dias dá o mês */
   const dim=t=>{const d=new Date(t*DAY);return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate()};const invDia=t=>mens/dim(t);
   for(let t=ps;t<=T0;t++){const ym=dIso(t).slice(0,7);const m=monthsMap[ym]=monthsMap[ym]||{ym,km:0,l:0,sc:0,sk:0,days:new Set()};m.cal=(m.cal||0)+1;m.invc=(m.invc||0)+invDia(t)}
-  for(const ym of Object.keys(monthsMap).sort()){const m=monthsMap[ym];const lit=m.km/base-m.l,econ=lit*price;const inv=m.invc||0;
-    const [y,mo]=ym.split('-');const mi=dIdx(ym+'-01'),pfm=REAL.on?premFleet(DB.fleets[cid].prem,mi,mi):null;
-    months.push({ym,label:MESES[+mo-1]+' '+y,from:fmt.dm(dIso(Math.max(ps,mi))),econ,lit,inv,l:m.l,kmpl:m.l?m.km/m.l:null,score:pfm&&!pfm.stale?pfm.nota:m.sk?m.sc/m.sk:null,km:m.km,kmDay:m.vd?m.km/m.vd:null,cal:m.cal})}
+  for(const ym of Object.keys(monthsMap).sort()){const m=monthsMap[ym];
+    const [y,mo]=ym.split('-');const mi=dIdx(ym+'-01'),mf=Math.round(Date.UTC(+y,+mo,1)/DAY)-1,pfm=REAL.on?premFleet(DB.fleets[cid].prem,mi,mi):null;
+    const lb=litDe(Math.max(ps,mi),Math.min(T0,mf)),lit=lb.lit,econ=lit*price;const inv=m.invc||0;
+    months.push({ym,label:MESES[+mo-1]+' '+y,from:fmt.dm(dIso(Math.max(ps,mi))),econ,lit,gast:lb.gast,lCom:lb.l,kmSem:lb.kmSem,inv,l:m.l,kmpl:m.l?m.km/m.l:null,score:pfm&&!pfm.stale?pfm.nota:m.sk?m.sc/m.sk:null,km:m.km,kmDay:m.vd?m.km/m.vd:null,cal:m.cal})}
   const wk=weeklySeries(cid,store,ps,T0);
-  for(const w of wk){const a=w.a;const li=a.km?a.km/base-a.l:0,e=li*price;let iv=0;for(let t=w.from;t<=w.to;t++)iv+=invDia(t);cum+=e;cumI+=iv;
-    weeks.push({n:w.n,label:fmt.dm(dIso(w.to)),from:w.from,to:w.to,econ:e,lit:li,inv:iv,cum,cumI,km:a.km,l:a.l,kmDay:a.kmDay,kmpl:a.kmpl,score:a.score,cal:w.to-w.from+1})}
+  for(const w of wk){const a=w.a;const lb=litDe(w.from,w.to),li=lb.lit,e=li*price;let iv=0;for(let t=w.from;t<=w.to;t++)iv+=invDia(t);cum+=e;cumI+=iv;
+    weeks.push({n:w.n,label:fmt.dm(dIso(w.to)),from:w.from,to:w.to,econ:e,lit:li,gast:lb.gast,lCom:lb.l,kmSem:lb.kmSem,inv:iv,cum,cumI,km:a.km,l:a.l,kmDay:a.kmDay,kmpl:a.kmpl,score:a.score,cal:w.to-w.from+1})}
   /* dia a dia: economia do dia contra a mesma linha de base, e o investimento rateado do dia */
-  const days=dailySeries(cid,store,ps,T0).map(d=>{const a=d.a;return{t:d.t,date:d.date,econ:a?(a.km/base-a.l)*price:0,lit:a?a.km/base-a.l:0,inv:invDia(d.t),km:a?a.km:0,l:a?a.l:0,kmDay:a?a.kmDay:null,kmpl:a?a.kmpl:null,score:a?a.score:null,n:a?a.n:0}});
+  const days=dailySeries(cid,store,ps,T0).map(d=>{const a=d.a,lb=litDe(d.t,d.t);return{t:d.t,date:d.date,econ:lb.lit*price,lit:lb.lit,gast:lb.gast,lCom:lb.l,kmSem:lb.kmSem,inv:invDia(d.t),km:a?a.km:0,l:a?a.l:0,kmDay:a?a.kmDay:null,kmpl:a?a.kmpl:null,score:a?a.score:null,n:a?a.n:0}});
   const econ=months.reduce((a,m)=>a+m.econ,0),inv=months.reduce((a,m)=>a+m.inv,0);
-  const second=metrics(cid,store,pAgora[0],pAgora[1]);const pace=second.km?((second.km/base-second.l)*price)/(second.len)*30:0;
+  const second=metrics(cid,store,pAgora[0],pAgora[1]),lbA=litDe(pAgora[0],pAgora[1]);const pace=second.km?(lbA.lit*price)/(second.len)*30:0;
+  /* igual para igual: litros a menos a cada 1.000 km nas últimas 4 semanas, nos veículos com linha de base */
+  const p1000=lbA.km>0?lbA.lit/lbA.km*1000:null;
   const all=metrics(cid,store,ps,T0);
   /* evolução do cliente no projeto: a economia só é de fato economia se a frota continuou produzindo (km por veículo por dia)
      e a nota da premiação acompanhou. Produtividade: linha de base × agora. Nota: primeiro × último mês com nota da premiação. */
   const comNota=months.filter(m=>m.score!=null&&isFinite(m.score));
   const evo={kmDayIni:first.kmDay,kmDayAgora:second.kmDay,notaIni:comNota.length?comNota[0].score:null,notaAgora:comNota.length>1?comNota[comNota.length-1].score:null,
     mesNotaIni:comNota.length?comNota[0].label:'',mesNotaAgora:comNota.length>1?comNota[comNota.length-1].label:''};
-  return{ct,mens,base,first,second,months,weeks,days,econ,inv,miss:Math.max(0,inv-econ),roi:inv?econ/inv:null,pays:econ>=inv,pace,ps,half,len,all,pIni,pAgora,rotIni,rotAgora,evolved:null,evo};
+  const kmSem=months.reduce((a,m)=>a+m.kmSem,0);
+  return{ct,mens,base,nVeh:B.nVeh,kmSem,p1000,litDe,first,second,months,weeks,days,econ,inv,miss:Math.max(0,inv-econ),roi:inv?econ/inv:null,pays:econ>=inv,pace,ps,half,len,all,pIni,pAgora,rotIni,rotAgora,evolved:null,evo};
 }
 const MESES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 

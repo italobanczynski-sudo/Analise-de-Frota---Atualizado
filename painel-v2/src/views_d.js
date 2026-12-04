@@ -28,8 +28,8 @@ function evoBlock(C,id){
   return`<div class="card sec rise">${cardH('Evolução '+({dia:'dia a dia',semana:'por semana',quinzena:'por quinzena',mes:'mês a mês'}[gran]),'Pontos verdes melhoraram contra o período anterior; vermelhos pioraram.',`<select class="inp" data-chg="evo-metric" style="width:auto" aria-label="Indicador">${opts}</select>${segHtml([['dia','Dia'],['semana','Semana'],['quinzena','Quinzena'],['mes','Mês']],gran,'evo-gran')}`)}${chart}<div class="leg" style="margin:8px 0 14px"><span><i style="background:var(--ok);border-radius:99px"></i>Melhorou</span><span><i style="background:var(--bad);border-radius:99px"></i>Piorou</span><span><i style="background:var(--n400);border-radius:99px"></i>Primeiro período / estável</span><span><i style="background:var(--n300);border-radius:99px"></i>Parcial (N dias): sem cor e sem variação</span>${marks.length?'<span>● nº = condutores com mensagem enviada</span>':''}</div>${tbl}</div>`;
 }
 function improvedRows(C,rows,keys){
-  return keys.map(k=>{const i=INDK[k];let b=0,s=0,w=0;rows.forEach(r=>{const x=indRes(i,r.c,r.p);if(x.k==='better')b++;else if(x.k==='worse')w++;else if(x.k==='same')s++});
-    const fl=indRes(i,C.cur,C.prev);return{l:i.l,sub:`${fInd(i,i.get(C.cur))} na frota`,b,s,w,dl:fl.ch!=null?dl(fl.ch,i.up===true,1):'—'}});
+  return keys.map(k=>{const i=INDK[k];let b=0,s=0,w=0;rows.forEach(r=>{const x=indRes(i,r.ce,r.p);if(x.k==='better')b++;else if(x.k==='worse')w++;else if(x.k==='same')s++});
+    const fl=indRes(i,C.curEq,C.prev);return{l:i.l,sub:`${fInd(i,i.get(C.cur))} na frota`,b,s,w,dl:fl.ch!=null?dl(fl.ch,i.up===true,1):'—'}});
 }
 
 /* ---------- MOTORISTAS · Resumo ---------- */
@@ -49,7 +49,7 @@ function drvResumo(C){
   const podium=pod.length?`<div class="podium">${[1,0,2].map(i=>{const r=pod[i];if(!r)return'<div></div>';return`<div class="pd p${i+1}" data-act="drv-open" data-id="${esc(r.v.id)}" style="--i:${i}"><svg class="medal" width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><path d="M12 2h6l4 12h-6zM28 2h-6l-4 12h6z" fill="${md[i]}" opacity=".5"/><circle cx="20" cy="25" r="11" fill="${md[i]}"/><text x="20" y="30" text-anchor="middle" style="fill:#fff;font:800 14px var(--num)">${i+1}</text></svg><b>${esc(r.v.driver)}</b><span class="xs muted">${esc(vSub(r.v))}</span><span class="num b" style="font-size:20px">${fmt.n(r.c.score,0)}</span><span class="tag">nota</span><div class="pdb"></div></div>`}).join('')}</div>`:'<div class="empty"><b>Sem nota no período</b></div>';
   const imp=improvedRows(C,rows,['kmpl','br100','green','idle','score']);
   return kp+`<div class="grid sec" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))"><div class="card rise">${cardH('Onde cada condutor está','Cada ponto é um condutor. Clique para abrir. As linhas tracejadas são a média da frota e a variação zero.')}${sc}</div>
-  <div class="card rise">${cardH('Quem ganhou e quem perdeu',`Diesel economizado ${esc(C.ec.b.rotulo)} · ganhos ${fmt.brl(sumG)} · perdas ${fmt.brl(Math.abs(sumL))}`)}${dv}</div></div>
+  <div class="card rise">${cardH('Quem ganhou e quem perdeu',`Diesel economizado ${esc(C.ec.b.rotulo)} · ganhos ${fmt.brl(sumG)} · perdas ${fmt.brl(Math.abs(sumL))}`,estBadge(C))}${dv}</div></div>
   <div class="grid g-main sec"><div class="card rise">${cardH('Em que os condutores melhoraram','Quantos melhoraram, ficaram estáveis ou pioraram em cada indicador.')}${improvedStack(imp)}<div class="leg" style="margin-top:10px"><span><i style="background:var(--ok)"></i>Melhoraram</span><span><i style="background:var(--n300)"></i>Estáveis</span><span><i style="background:var(--bad)"></i>Pioraram</span></div></div>
   <div class="card dark hero rise"><span class="wm" aria-hidden="true">gobrax</span>${cardH('Pódio da nota Gobrax',C.P.label)}${podium}</div></div>`+evoBlock(C,null);
 }
@@ -58,11 +58,11 @@ function drvResumo(C){
 function drvBehavior(C){
   const ks=['br100','brh100','speed','green','idle','score'];
   const ds=dailySeries(C.cid,ST,C.P.from,C.P.to);const pd=dailySeries(C.cid,ST,C.P.cf,C.P.ct);
-  const cards=ks.map(k=>{const i=INDK[k];const cv=ds.map(d=>d.a?i.get(d.a):null),pv=ds.map((d,x)=>pd[x]&&pd[x].a?i.get(pd[x].a):null);const r=indRes(i,C.cur,C.prev);
+  const cards=ks.map(k=>{const i=INDK[k];const cv=ds.map(d=>d.a?i.get(d.a):null),pv=ds.map((d,x)=>pd[x]&&pd[x].a?i.get(pd[x].a):null);const r=indRes(i,C.curEq,C.prev);
     const ch=lineChart({labels:ds.map(d=>fmt.dm(d.date)),series:[{vals:pv,color:'var(--text)',dash:'4 4',w:1.6},{vals:cv,color:'var(--laranja)',area:true,w:2.6}],w:360,h:170,pl:36,yfmt:v=>fmt.n(v,i.d>1?1:i.d),
       tip:x=>cv[x]!=null?`<b>${fmt.dm(ds[x].date)}</b><br>${esc(i.l)}: ${fInd(i,cv[x])}${pv[x]!=null?'<br>Comparação: '+fInd(i,pv[x]):''}`:'',aria:i.l});
     return`<div class="card rise"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start"><div><div class="tag">${esc(i.l)}</div><div class="num" style="font-size:26px;font-weight:800">${fInd(i,i.get(C.cur))}</div></div><span class="badge ${r.cls}">${r.label}</span></div><div class="xs muted" style="margin-bottom:4px">${r.ch!=null?dl(r.ch,i.up===true,1)+' contra a comparação':'sem base de comparação'}</div>${ch}</div>`}).join('');
-  const ax=radar(radarAxes(C.cur,C.prev,C.cur));
+  const ax=radar(radarAxes(C.curEq,C.prev,C.cur));
   const cal=calBlock(C,null);
   return`<div class="grid g3">${cards}</div><div class="grid g2 sec"><div class="card rise">${cardH('Perfil de condução da frota','Amarelo: agora. Azul: antes. Cinza: média. Quanto mais longe do centro, melhor.')}${ax}</div><div class="card rise">${cardH('Calendário de desempenho',cal.sub)}${cal.html}</div></div>`;
 }
@@ -70,9 +70,9 @@ function drvBehavior(C){
 /* ---------- MOTORISTAS · Comparativo ---------- */
 function drvCompare2(C){
   const u=S.u;const M=['kmpl','score','br100','green','idle','kmDay'].includes(u.cmpMetric)?u.cmpMetric:'kmpl';const i=INDK[M];
-  const rs=drvRows(C).filter(r=>i.get(r.c)!=null).map(r=>({...r,val:i.get(r.c),pv:r.p?i.get(r.p):null}));
+  const rs=drvRows(C).filter(r=>i.get(r.c)!=null).map(r=>({...r,val:i.get(r.c),ve:r.ce?i.get(r.ce):null,pv:r.p?i.get(r.p):null}));
   rs.sort((a,b)=>i.up?b.val-a.val:a.val-b.val);const avg=i.get(C.cur);
-  const rows=rs.map(r=>({id:r.v.id,name:r.v.driver,val:r.val,prev:r.pv,ch:r.pv?(r.val-r.pv)/Math.abs(r.pv)*100:null}));
+  const rows=rs.map(r=>({id:r.v.id,name:r.v.driver,val:r.val,prev:r.pv,ch:r.pv&&r.ve!=null?(r.ve-r.pv)/Math.abs(r.pv)*100:null}));
   const opts=[['kmpl','Consumo'],['score','Nota'],['br100','Freadas'],['green','Faixa verde'],['idle','Ociosidade'],['kmDay','Km por dia']];
   const imp=improvedRows(C,drvRows(C),['kmpl','br100','green','idle','score']);
   return`<div class="card rise sec">${cardH('Comparativo entre condutores',`Do melhor para o pior em ${i.l.toLowerCase()}. Barra verde: melhor que a média da frota; vermelha: pior. Marca azul: como estava antes. Linha tracejada: média da frota (${fInd(i,avg)}).`,segHtml(opts,M,'cmp-metric'))}${compRows(rows,{avg,up:i.up===true,d:i.d,u:i.u})}</div>
@@ -109,9 +109,10 @@ function drvWeekly2(C){
 
 /* ---------- Painel do condutor ---------- */
 function drvDash(C,id){
-  const u=S.u;const c=C.cur.byVeh[id],p=C.prev.byVeh[id];const gl=C.gl.find(x=>x.id===id),gp=gainsVsPrev(C.cur,C.prev,C.price).find(x=>x.id===id);
-  const kp=(t,val,cur,prev,up,d)=>`<div class="kpl"><div class="tag">${t}</div><div class="num kv">${val}</div><div class="xs">${prev!=null&&prev?dl(pc(cur,prev),up,d>1?1:d)+` <span class="muted">vs. ${fmt.dm(dIso(C.P.cf))} a ${fmt.dm(dIso(C.P.ct))}</span>`:'<span class="muted">sem comparação</span>'}</div></div>`;
-  const strip=`<div class="card rise kpstrip sec"><div class="gblock"><span class="wm" aria-hidden="true">go</span>${gaugeNota(c.score,'NOTA GOBRAX',true)}</div>${kp('Km rodados',fmt.n(c.km,0)+' km',c.km,p&&p.km,true,0)}${kp('Média de consumo',fmt.kmpl(c.kmpl)+' km/l',c.kmpl,p&&p.kmpl,true,2)}${kp('Diesel consumido',fmt.n(c.l,0)+' L',c.l,p&&p.l,null,0)}${kp('Dias trabalhados',c.n+(c.n===1?' dia':' dias'),c.n,p&&p.n,true,0)}${kp('Km por dia',fmt.n(c.kmDay,0)+' km',c.kmDay,p&&p.kmDay,true,0)}</div>`;
+  const u=S.u;const c=C.cur.byVeh[id],ce=C.curEq.byVeh[id],p=C.prev.byVeh[id];const gl=C.gl.find(x=>x.id===id),gp=gainsVsPrev(C.curEq,C.prev,C.price).find(x=>x.id===id);
+  /* o número é do período inteiro; a variação, dos dias equivalentes (mesmo dia da semana, sem domingo nem feriado) */
+  const kp=(t,val,cur,prev,up,d,k)=>{const ve=ce?ce[k]:null;return`<div class="kpl"><div class="tag">${t}</div><div class="num kv">${val}</div><div class="xs">${prev!=null&&prev&&ve!=null?dl(pc(ve,prev),up,d>1?1:d)+` <span class="muted">vs. ${esc(C.P.cmpLabel)}</span>`:'<span class="muted">sem comparação</span>'}</div></div>`};
+  const strip=`<div class="card rise kpstrip sec"><div class="gblock"><span class="wm" aria-hidden="true">go</span>${gaugeNota(c.score,'NOTA GOBRAX',true)}</div>${kp('Km rodados',fmt.n(c.km,0)+' km',c.km,p&&p.km,true,0,'km')}${kp('Média de consumo',fmt.kmpl(c.kmpl)+' km/l',c.kmpl,p&&p.kmpl,true,2,'kmpl')}${kp('Diesel consumido',fmt.n(c.l,0)+' L',c.l,p&&p.l,null,0,'l')}${kp('Dias trabalhados',c.n+(c.n===1?' dia':' dias'),c.n,p&&p.n,true,0,'n')}${kp('Km por dia',fmt.n(c.kmDay,0)+' km',c.kmDay,p&&p.kmDay,true,0,'kmDay')}</div>`;
   /* leitura automática */
   const reads=[];
   if(gl)reads.push({ok:gl.money>=0,t:gl.money>=0?`Economizou <b>${fmt.brl(gl.money)}</b> em diesel (${fmt.n(gl.liters,0)} L) ${esc(C.ec.b.rotulo)}.`:`Gastou <b>${fmt.brl(Math.abs(gl.money))} a mais</b> em diesel (${fmt.n(Math.abs(gl.liters),0)} L) ${esc(C.ec.b.rotulo)}.`});
@@ -124,7 +125,7 @@ function drvDash(C,id){
   /* radar + antes/agora/frota */
   const bars=['br100','kmpl','green','idle','score'].map(k=>{const i=INDK[k];const a=i.get(c),b=p?i.get(p):null,f=i.get(C.cur);if(a==null)return'';const mx=Math.max(a||0,b||0,f||0)*1.15||1;const good=f==null?true:i.up?a>=f:a<=f;
     return`<div class="abf"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>${esc(i.l)}</b><span class="xs"><b class="num">${fInd(i,a)}</b> <span class="muted">antes ${fInd(i,b)} · frota ${fInd(i,f)}</span></span></div><div class="cmt hatch"><div class="bfill" style="left:0;width:${(a||0)/mx*100}%;background:${good?'var(--ok)':'var(--bad)'}"></div>${b!=null?`<i class="before" style="left:${b/mx*100}%"></i>`:''}${f!=null?`<i class="avgl" style="left:${f/mx*100}%"></i>`:''}</div><div class="xs">${b?dl(pc(a,b),i.up===true,1)+' <span class="muted">vs. comparação</span>':''}</div></div>`}).join('');
-  const rd=`<div class="grid ga sec"><div class="card rise">${cardH('Perfil de condução','Amarelo: este condutor agora. Azul: como estava. Cinza: média da frota. Quanto mais longe do centro, melhor.')}${radar(radarAxes(c,p,C.cur))}</div><div class="card rise">${cardH('Antes, agora e frota','Barra: agora; verde se melhor que a frota, vermelha se pior. Marca azul: antes. Linha tracejada: média da frota.')}<div class="stack" style="gap:14px">${bars}</div></div></div>`;
+  const rd=`<div class="grid ga sec"><div class="card rise">${cardH('Perfil de condução','Amarelo: este condutor agora. Azul: como estava. Cinza: média da frota. Quanto mais longe do centro, melhor.')}${radar(radarAxes(ce,p,C.cur))}</div><div class="card rise">${cardH('Antes, agora e frota','Barra: agora; verde se melhor que a frota, vermelha se pior. Marca azul: antes. Linha tracejada: média da frota.')}<div class="stack" style="gap:14px">${bars}</div></div></div>`;
   /* calendário */
   const ds=dailySeries(C.cid,ST,C.P.from,C.P.to,x=>x===id);
   const cb=calBlock(C,id);const cal=`<div class="card rise sec">${cardH('Calendário de desempenho',cb.sub)}${cb.html}</div>`;
@@ -140,18 +141,18 @@ function drvDash(C,id){
   return strip+lido+contatoBlock(C,id)+rd+cal+evo;
 }
 function drvIndTable(C,id){
-  const c=C.cur.byVeh[id],p=C.prev.byVeh[id];let h='',g='';
+  const c=C.cur.byVeh[id],ce=C.curEq.byVeh[id],p=C.prev.byVeh[id];let h='',g='';
   IND.forEach(i=>{if(i.g!==g){g=i.g;h+=`<tr class="grp"><td colspan="6">${esc(g)}</td></tr>`}
-    const a=i.get(c),b=p?i.get(p):null,f=i.get(C.cur);const r=indRes(i,c,p);
+    const a=i.get(c),b=p?i.get(p):null,f=i.get(C.cur);const r=indRes(i,ce,p);
     h+=`<tr><td><b>${esc(i.l)}</b><div class="xs muted">${esc(i.s)}</div></td><td class="r num b">${fInd(i,a)}</td><td class="r num muted">${fInd(i,b)}</td><td class="r">${r.ch!=null?dl(r.ch,i.up===true,1):'<span class="muted">—</span>'}</td><td class="r"><span class="badge ${r.cls}">${r.label}</span></td><td class="r num muted">${fInd(i,f)}</td></tr>`});
   return`<div class="card sec rise">${cardH('Todos os indicadores',`${C.P.label} comparado com ${C.P.cmpArt}`,`<button class="btn ghost sm" data-act="ind-csv" data-id="${esc(id)}">${ico('download',14)} Exportar CSV</button>`)}<div class="scroll-x"><table class="tbl"><thead><tr><th>Indicador</th><th class="r">Período analisado</th><th class="r">Comparação</th><th class="r">Variação</th><th class="r">Resultado</th><th class="r">Média da frota</th></tr></thead><tbody>${h}</tbody></table></div></div>`;
 }
 
 /* ---------- PLANO DE AÇÃO ---------- */
 function vPlan(C){
-  const {cur,prev,price}=C;const op=opportunities(cur,prev,price);
+  const {cur,prev,price}=C;const op=opportunities(cur,prev,price,C.curEq);
   /* quem piorou, ganhou e perdeu: por motorista (vínculos da API) quando existem */
-  const D=drvCtx(C);if(D!==C)op.fell=opportunities(D.cur,D.prev,price).fell;const gl=D.gl;
+  const D=drvCtx(C);if(D!==C)op.fell=opportunities(D.cur,D.prev,price,D.curEq).fell;const gl=D.gl;
   const losers=gl.filter(g=>g.money<0).slice(-5).reverse();
   /* gargalos: meta x atual */
   const g=[
@@ -183,12 +184,12 @@ function vPlan(C){
 function ovExtra(C){
   const ds=dailySeries(C.cid,ST,C.P.from,C.P.to);
   const cal=calBlock(C,null);
-  const rs=indRes(INDK.score,C.cur,C.prev);const sb=scoreBand(C.cur.score);
+  const rs=indRes(INDK.score,C.curEq,C.prev);const sb=scoreBand(C.cur.score);
   const hl=C.hl,R=ST.rules;
   const sinais=(hl.signals||[]).map(s=>`<li><b>${esc(s.label)}</b>: ${s.risk!=null?`peso ${fmt.n(s.share,0)}% · risco ${fmt.n(s.risk,0)}`:'sem dado, fora da conta'}</li>`).join('');
   const ajuda=`<div style="position:absolute;top:14px;right:14px;z-index:3;text-align:left">${infoDot('Como funciona a saúde do cliente',`<p style="margin:6px 0">É um índice de risco de 0 a 100: quanto <b>menor</b>, mais saudável. Cada sinal abaixo vira um risco de 0 a 100, comparando o período atual com o anterior, e o índice é a média ponderada desses riscos.</p><ul style="margin:4px 0 6px 16px;padding:0">${sinais}</ul><p style="margin:6px 0">Pesos padrão: uso da frota ${R.wUso}, engajamento ${R.wEng}, Nota Gobrax ${R.wNota}, consumo ${R.wCons}, motoristas críticos ${R.wCrit}. Sinal sem dado sai e os pesos se redistribuem.</p><p style="margin:6px 0 0">Faixas: risco baixo abaixo de ${R.bandMedio}, médio de ${R.bandMedio} a ${R.bandAlto-1}, alto a partir de ${R.bandAlto}.</p>`,{dark:true})}</div>`;
   return`<div class="grid g3 sec"><div class="card yel rise" style="text-align:center;position:relative;overflow:hidden"><span class="wm" aria-hidden="true">gobrax</span>${ajuda}${cardH('Saúde do cliente',`${C.P.label} contra ${esc(C.P.cmpArt)}`)}<div style="display:flex;justify-content:center">${gauge(hl.idx,hl.band)}</div><div class="row" style="justify-content:center;margin-top:8px">${bandBadge(hl.band)}</div><div class="sm" style="margin-top:8px">${hl.top?`Pesa mais: ${esc(hl.top.label)}.`:''}</div><a class="b sm" href="#/retencao" style="display:inline-block;margin-top:8px">Abrir saúde do cliente</a></div>
-  <div class="card rise">${cardH('Perfil de condução','Agora contra o período anterior')}${radar(radarAxes(C.cur,C.prev,C.cur))}</div>
+  <div class="card rise">${cardH('Perfil de condução','Agora contra o período anterior')}${radar(radarAxes(C.curEq,C.prev,C.cur))}</div>
   <div class="card rise">${cardH('Calendário de desempenho',cal.sub)}${cal.html}</div></div>${idleBlock(C)}${trendBlock(C)}${evoBlock(C,null)}`;
 }
 

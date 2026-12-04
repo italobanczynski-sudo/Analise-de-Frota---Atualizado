@@ -30,22 +30,27 @@ function syncHash(path){const t=TABKEY[path];const h='#/'+path+(t&&S.u[t[0]]?'?a
 
 async function buildCtx(){
   const cid=S.client;const fleet=await DB.load(cid);const P=resolvePeriod(S);
-  const cur=metrics(cid,ST,P.from,P.to),prev=metrics(cid,ST,P.cf,P.ct);
+  /* cur: o período inteiro (os números mostrados). Variação: curEq contra prev, só nos dias equivalentes
+     (mesmo dia da semana, sem domingo nem feriado); com poucos dias, os dois ficam vazios e a variação vira "sem dado" */
+  const eqC=P.cmpOk?P.eqCur:[],eqP=P.cmpOk?P.eqPrev:[];
+  const cur=metrics(cid,ST,P.from,P.to),curEq=metrics(cid,ST,P.from,P.to,null,eqC),prev=metrics(cid,ST,P.cf,P.ct,null,eqP);
   const def=CLIENT_DEFS.find(c=>c.id===cid);
-  const dsl=dieselInfo(def);
-  const C={cid,def,fleet,P,cur,prev,price:dsl.preco,dsl};
+  const dsl=dieselInfo(def),ctr=contratoDe(def);
+  /* ROI, economia em reais e cobertura são "estimado" enquanto o diesel ou o contrato forem o valor padrão da plataforma */
+  const est={diesel:!dsl.api&&!/digitado/.test(dsl.fonte),contrato:!!(ctr.unitAuto||ctr.unitsAuto)};est.any=est.diesel||est.contrato;
+  const C={cid,def,fleet,P,cur,curEq,prev,price:dsl.preco,dsl,est};
   /* um só número de economia (vs. linha de base do projeto) e uma só contagem de situação dos equipamentos, para todas as telas */
   C.st=study(cid,ST,C.price);C.ec=econOf(cur,C.price);C.gl=gainsLosses(cur,prev,C.price);C.conc=concOf(C.gl,ST.rules);C.conf=confOf(cid,cur,ST.rules);
   const dcur=DB.fleets[cid+DRV_SUF]?metrics(cid+DRV_SUF,ST,P.from,P.to):null;
-  C.hl=health(cur,prev,ST.rules,C.st.noBase?null:{econ:C.st.econ,inv:C.st.inv},dcur);C.eq=eqSit(C);LASTC=C;loadExtras(cid);return C;
+  C.hl=health(curEq,prev,ST.rules,C.st.noBase?null:{econ:C.st.econ,inv:C.st.inv},dcur,P);C.eq=eqSit(C);LASTC=C;loadExtras(cid);return C;
 }
 /* contexto da tela Motoristas: uma linha por motorista (vínculos da API), não por veículo. Sem vínculos
    (simulação ou cliente sem motorista identificado), fica o contexto por veículo. */
 function drvCtx(C){
   if(!C)return C;if(C._drv!==undefined)return C._drv||C;
   const id=C.cid+DRV_SUF,f=DB.fleets[id];if(!f){C._drv=null;return C}
-  const cur=metrics(id,ST,C.P.from,C.P.to),prev=metrics(id,ST,C.P.cf,C.P.ct);
-  const D={...C,cid:id,rcid:C.cid,fleet:f,cur,prev,byDrv:true};D.gl=gainsLosses(cur,prev,C.price);D._drv=D;
+  const P=C.P,cur=metrics(id,ST,P.from,P.to),curEq=metrics(id,ST,P.from,P.to,null,P.cmpOk?P.eqCur:[]),prev=metrics(id,ST,P.cf,P.ct,null,P.cmpOk?P.eqPrev:[]);
+  const D={...C,cid:id,rcid:C.cid,fleet:f,cur,curEq,prev,byDrv:true};D.gl=gainsLosses(cur,prev,C.price);D._drv=D;
   C._drv=D;return D;
 }
 /* placa(s) do motorista para mostrar ao lado do nome; no contexto por veículo, a própria placa */
@@ -171,17 +176,18 @@ function renderTop(){
 function buildAlerts(C){
   const a=[];const hl=C.hl;
   /* Onde agir primeiro: ordenado pelo dinheiro em jogo no período */
-  try{const op=opportunities(C.cur,C.prev,C.price);const D=drvCtx(C);if(D!==C)op.fell=opportunities(D.cur,D.prev,C.price).fell;
+  try{const op=opportunities(C.cur,C.prev,C.price,C.curEq);const D=drvCtx(C);if(D!==C)op.fell=opportunities(D.cur,D.prev,C.price,D.curEq).fell;
     if(op.ref)a.push({act:1,ic:'fuel',t:'Consumo acima da referência',v:fmt.brl(op.potential),s:op.worse.length?`${op.worse.length} de ${op.evaluated} veículos abaixo de ${fmt.n(op.ref,2)} km/l. Comece por ${op.worse.slice(0,3).map(w=>w.id).join(', ')} com o instrutor.`:'Nenhum veículo abaixo da referência.',f:'down'});
     a.push({act:1,ic:'trend',t:'Condutores que pioraram',v:String(op.fell.length),s:op.fell.length?`${op.fell[0].id} caiu de ${fmt.n(op.fell[0].from,2)} para ${fmt.n(op.fell[0].to,2)} km/l. Converse para entender rota, veículo ou carga.`:'Ninguém piorou mais que 2%.',f:'down'});
     if(op.kdRef)a.push({act:1,ic:'truck',t:'Pouco rendimento por dia',v:fmt.n(C.cur.kmDay,0)+' km',s:op.low.length?`${op.low.length} veículos rodam menos de 80% da referência (${fmt.n(op.kdRef,0)} km). Revise escala e tempo de espera.`:'Rendimento dentro da referência.',f:'all'})}catch(e){}
   if(hl.band!=='BAIXO')a.push({ic:'shield',t:`Risco ${hl.band.toLowerCase()} de cancelamento (${hl.idx}/100)`,s:hl.top?'Principal sinal: '+hl.top.label.toLowerCase():'',r:'retencao'});
-  if(cmpShort(C))a.push({ic:'alert',t:'Período de comparação com poucos dados',s:`Só ${C.prev.dataDays} dias com dado (de ${C.P.clen}): as variações de km, dias e diesel ficam infladas`,r:'frota?aba=qualidade'});
+  if(!C.P.cmpOk)a.push({ic:'alert',t:'Variações sem dado neste período',s:`Só ${C.P.eqCur.length} dia${C.P.eqCur.length===1?'':'s'} comparáve${C.P.eqCur.length===1?'l':'is'} (mesmo dia da semana, sem domingo nem feriado); o mínimo é ${C.P.minDiasCmp}`,r:'regras'});
+  else if(cmpShort(C))a.push({ic:'alert',t:'Período de comparação com poucos dados',s:`Só ${C.prev.dataDays} dias com dado (de ${C.P.clen} comparáveis): as variações de km, dias e diesel ficam infladas`,r:'frota?aba=qualidade'});
   const sc=suspCount(C);if(sc)a.push({ic:'alert',t:`${sc} registros suspeitos fora das médias`,s:'Veja quais registros ficaram fora das médias',r:'frota?aba=qualidade'});
   const e=C.eq;
   if(e.longos.length)a.push({ic:'alert',t:`${e.longos.length} equipamento${e.longos.length>1?'s':''} sem transmitir há mais de ${ST.rules.diasCobranca} dias: risco de cobrança indevida`,s:e.longos.slice(0,4).map(x=>x.id+' ('+x.days+' dias)').join(', ')+' · '+(e.cobrado!=null?fmt.brl(e.cobrado,2)+'/mês cobrados':'valor cobrado: sem dado (contrato não cadastrado)'),r:'frota?aba=mapa'});
   if(e.semTransmitir.length)a.push({ic:'truck',t:`${e.semTransmitir.length} veículo${e.semTransmitir.length>1?'s':''} sem transmitir (nenhum dado nos últimos 3 dias)`,s:e.semTransmitir.slice(0,3).map(x=>x.id).join(', '),r:'frota?aba=mapa'});
-  const st=C.st;if(!st.noBase&&!st.pays)a.push({ic:'coin',t:'O projeto ainda não se paga',s:`Economia acumulada ${fmt.brl(st.econ)} contra ${fmt.brl(st.inv)} investidos (cobertura ${fmt.n(st.econ/st.inv,2)}×, vs. linha de base do projeto). Faltam ${fmt.brl(st.miss)}.`,r:'estudo'});
+  const st=C.st;if(!st.noBase&&!st.pays)a.push({ic:'coin',t:'O projeto ainda não se paga'+(C.est.any?' (estimado)':''),s:`Economia acumulada ${fmt.brl(st.econ)} contra ${fmt.brl(st.inv)} investidos (cobertura ${fmt.n(st.econ/st.inv,2)}×, cada veículo contra o próprio consumo de base). Faltam ${fmt.brl(st.miss)}.${C.est.any?' Estimado: '+estTxt(C)+'.':''}`,r:'estudo'});
   if(C.conc.alerta)a.push({ic:'user',t:`${C.conc.top.id} responde por ${fmt.n(C.conc.share,0)}% da perda de diesel`,s:`Saldo da frota ${fmt.brl(C.conc.saldo)}; sem esse veículo, ${fmt.brl(C.conc.semTop)} (vs. linha de base do projeto)`,r:'geral'});
   return a;
 }
@@ -216,7 +222,7 @@ const csvQ=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
 function csvFor(C,what){
   const gl=Object.fromEntries(gainsLosses(C.cur,C.prev,C.price).map(g=>[g.id,g]));const n=(v,d)=>v==null||!isFinite(v)?'':fmt.n(v,d).replace('−','-');
   const head=[C.byDrv?'Placas':'Placa','Condutor','Km','Litros','Km/l','Freadas /100 km','Faixa verde %','Motor ocioso %','Nota'];if(what==='drivers')head.push('Situação','Diesel economizado vs. linha de base (R$)');
-  const rows=C.fleet.vehicles.map(v=>{const c=C.cur.byVeh[v.id];if(!c)return null;const r=[vSub(v),v.driver,n(c.km,0),n(c.l,0),n(c.kmpl,2),n(c.br100,1),n(c.green,1),n(c.idle,1),n(c.score,0)];if(what==='drivers'){const g=gl[v.id];r.push(vehStatus(C.cur,C.prev,v.id).label,g?n(g.money,0):'')}return r}).filter(Boolean);
+  const rows=C.fleet.vehicles.map(v=>{const c=C.cur.byVeh[v.id];if(!c)return null;const r=[vSub(v),v.driver,n(c.km,0),n(c.l,0),n(c.kmpl,2),n(c.br100,1),n(c.green,1),n(c.idle,1),n(c.score,0)];if(what==='drivers'){const g=gl[v.id];r.push(vehStatus(C.curEq,C.prev,v.id).label,g?n(g.money,0):'')}return r}).filter(Boolean);
   const pre=[['Cliente',C.def.name],['Período',fmt.dmy(dIso(C.P.from))+' a '+fmt.dmy(dIso(C.P.to))],['Diesel (R$/L)',fmt.n(C.price,2)+' ('+C.dsl.fonte+')'],['Economia',C.ec.b.rotulo],[]];
   return'﻿'+[...pre,head,...rows].map(r=>r.map(csvQ).join(';')).join('\n');
 }
@@ -263,7 +269,7 @@ const ACT={
   'day-view':el=>{S.u.dayView=el.dataset.v;refreshDetail()},
   'wk-wa':el=>weekWa(el,true),
   'wk-copy':el=>weekWa(el,false),
-  'ind-csv':el=>{const C=drvCtx(LASTC),id=el.dataset.id,c=C.cur.byVeh[id],p=C.prev.byVeh[id];const rows=IND.map(i=>[i.l,fInd(i,i.get(c)),fInd(i,p?i.get(p):null),fInd(i,i.get(C.cur)),indRes(i,c,p).label]);download('indicadores-'+id+'-'+TODAY+'.csv','﻿'+[['Indicador','Período','Comparação','Média da frota','Resultado'],...rows].map(r=>r.map(csvQ).join(';')).join('\n'),'text/csv;charset=utf-8');toast('Arquivo CSV gerado')},
+  'ind-csv':el=>{const C=drvCtx(LASTC),id=el.dataset.id,c=C.cur.byVeh[id],ce=C.curEq.byVeh[id],p=C.prev.byVeh[id];const rows=IND.map(i=>[i.l,fInd(i,i.get(c)),fInd(i,p?i.get(p):null),fInd(i,i.get(C.cur)),indRes(i,ce,p).label]);download('indicadores-'+id+'-'+TODAY+'.csv','﻿'+[['Indicador','Período','Comparação','Média da frota','Resultado'],...rows].map(r=>r.map(csvQ).join(';')).join('\n'),'text/csv;charset=utf-8');toast('Arquivo CSV gerado')},
   'map-filter':el=>{S.u.mapFilter=el.dataset.v;applyAllFilters()},
   'map-focus':el=>mapFocus(el.dataset.id),
   'map-route':el=>mapRoute(el.dataset.id),

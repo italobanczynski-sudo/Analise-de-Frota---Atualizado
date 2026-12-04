@@ -15,7 +15,7 @@ function vFleet(C){
   const vs=fleetVehicles(C);
   let body='';
   if(u.fleetTab==='visao'){
-    const rows=vs.map(v=>({v,c:C.cur.byVeh[v.id],p:C.prev.byVeh[v.id],st:vehStatus(C.cur,C.prev,v.id)}));
+    const rows=vs.map(v=>({v,c:C.cur.byVeh[v.id],ce:C.curEq.byVeh[v.id],p:C.prev.byVeh[v.id],st:vehStatus(C.curEq,C.prev,v.id)}));
     const rk={veh:(a,b)=>(b.c&&b.c.kmpl||-1)-(a.c&&a.c.kmpl||-1),down:(a,b)=>(a.st.ch??99)-(b.st.ch??99),km:(a,b)=>(b.c?b.c.km:-1)-(a.c?a.c.km:-1)}[u.fleetRank];
     rows.sort(rk);
     const cnt={up:0,down:0,flat:0,base:0};rows.forEach(r=>cnt[r.st.k]++);
@@ -40,7 +40,7 @@ function vFleet(C){
   return head+tabs+body;
 }
 function openVehicle(C,id){
-  const v=C.fleet.byId[id];if(!v)return;const c=C.cur.byVeh[id],p=C.prev.byVeh[id];const st=vehStatus(C.cur,C.prev,id);
+  const v=C.fleet.byId[id];if(!v)return;const c=C.cur.byVeh[id],p=C.prev.byVeh[id];const st=vehStatus(C.curEq,C.prev,id);
   const vf=x=>x===id;const ds=dailySeries(C.cid,ST,C.P.from,C.P.to,vf);const vals=ds.map(d=>d.a?d.a.kmpl:null);
   const chart=lineChart({labels:ds.map(d=>fmt.dm(d.date)),series:[{vals,color:'var(--laranja)',area:true,dots:ds.length<=31}],base:p&&p.kmpl?{v:p.kmpl,label:'comparação '+fmt.n(p.kmpl,2)}:null,h:210,tip:i=>ds[i].a?`<b>${fmt.dm(ds[i].date)}</b><br>${fmt.n(ds[i].a.km,0)} km · ${fmt.n(ds[i].a.kmpl,2)} km/l`:'',aria:'Consumo diário do veículo'});
   const row=(l,a,b,good,d=1,suf='')=>`<tr><td>${l}</td><td class="r num b">${a!=null&&isFinite(a)?fmt.n(a,d)+suf:'—'}</td><td class="r num muted">${b!=null&&isFinite(b)?fmt.n(b,d)+suf:'—'}</td><td class="r">${a!=null&&b?dl((a-b)/b*100,good):'—'}</td></tr>`;
@@ -55,7 +55,8 @@ function openVehicle(C,id){
 /* ---------- MOTORISTAS ---------- */
 function drvRows(C){
   const gl=Object.fromEntries(gainsLosses(C.cur,C.prev,C.price).map(g=>[g.id,g]));
-  return C.fleet.vehicles.map(v=>({v,c:C.cur.byVeh[v.id],p:C.prev.byVeh[v.id],st:vehStatus(C.cur,C.prev,v.id),g:gl[v.id]})).filter(r=>r.c);
+  /* c: o período inteiro (os números mostrados); ce: os dias equivalentes, que é o que se compara com p */
+  return C.fleet.vehicles.map(v=>({v,c:C.cur.byVeh[v.id],ce:C.curEq.byVeh[v.id],p:C.prev.byVeh[v.id],st:vehStatus(C.curEq,C.prev,v.id),g:gl[v.id]})).filter(r=>r.c);
 }
 function vDrivers(C0){
   const u=S.u;const C=drvCtx(C0);if(u.drvSel)u.drvSel=drvIdOf(C0,C,u.drvSel);if(u.msgDrv&&u.msgDrv!=='__frota')u.msgDrv=drvIdOf(C0,C,u.msgDrv);
@@ -77,7 +78,7 @@ function drvList(C){
   return`<div class="md sec">${left}<div id="drv-detail">${u.drvSel?drvDetail(C,u.drvSel):'<div class="card empty"><b>Selecione um condutor</b></div>'}</div></div>`;
 }
 function drvDetail(C,id){
-  const u=S.u;const v=C.fleet.byId[id];const c=C.cur.byVeh[id],p=C.prev.byVeh[id];const st=vehStatus(C.cur,C.prev,id);
+  const u=S.u;const v=C.fleet.byId[id];const c=C.cur.byVeh[id],p=C.prev.byVeh[id];const st=vehStatus(C.curEq,C.prev,id);
   const dt=tabsHtml([['resumo','Painel'],['indicadores','Todos os indicadores'],['dia','Dia a dia'],['msg','Mensagens']],u.drvDet,'drv-det');
   const head=`<div class="card rise"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div class="row" style="flex-wrap:nowrap"><div class="ava lg">${initials(v.driver)}</div><div><h2 style="font-size:24px;font-weight:900">${esc(v.driver)}</h2><div class="muted">${esc(vSub(v))}</div></div></div><div class="row"><span class="badge ${st.cls}">${st.label}</span>${c?scoreBadge(c.score):''}</div></div></div>`;
   let inner='';

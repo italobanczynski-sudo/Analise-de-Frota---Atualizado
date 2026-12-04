@@ -431,7 +431,7 @@ async function fotos(dir) {
   for (const r of ['geral', 'retencao', 'frota', 'estudo', 'dados?aba=notaconsumo', 'dados?aba=diagnostico', 'frota?aba=mapa', 'motoristas', 'motoristas?aba=lista', 'motoristas?aba=mensagens', 'motoristas?aba=premiacao', 'gestores', 'retro', 'plano'].filter((r) => !process.env.SO || r === process.env.SO)) {
     const perfil = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-'));
     const arq = path.join(dir, r.replace(/\W+/g, '-') + '.png');
-    await new Promise((ok) => execFile(chrome, ['--headless=new', '--disable-gpu', '--no-sandbox', '--host-resolver-rules=MAP combustivelapi.com.br 127.0.0.1', '--hide-scrollbars', '--user-data-dir=' + perfil, '--window-size=1440,' + (process.env.ALTURA || 2600),
+    await new Promise((ok) => execFile(chrome, ['--headless=new', '--disable-gpu', '--no-sandbox', '--host-resolver-rules=MAP combustivelapi.com.br 127.0.0.1', '--hide-scrollbars', '--force-prefers-reduced-motion', '--user-data-dir=' + perfil, '--window-size=1440,' + (process.env.ALTURA || 2600),
       '--virtual-time-budget=' + (process.env.ESPERA || 15000), '--screenshot=' + arq, 'http://127.0.0.1:' + srv.address().port + '/painel#/' + r], { timeout: 120000 }, () => ok()));
     try { fs.rmSync(perfil, { recursive: true, force: true }); } catch (x) {}
     console.log(arq);
@@ -468,35 +468,39 @@ async function calculos() {
       const d = aggregate([{ veh: 'Fulano', t: 5, km: 200, l: 80 }, { veh: 'Fulano', t: 5, km: 100, l: 40 }, { veh: 'Fulano', t: 6, km: 300, l: 120 }]);
       ok(d.n === 2, 'dias trabalhados contam dias distintos (n=' + d.n + ')');
       perto(d.kmDay, 300, 'km por dia trabalhado do motorista');
-      // 3) períodos: comparação nunca encosta no período atual; "mês anterior" de 7 dias não vira ~55 dias
+      // 3) períodos: comparação nunca encosta no período atual e cai no MESMO dia da semana (volta semanas inteiras)
       ['month', '7d', '30d', '90d'].forEach((p) => ['mes', 'ant'].forEach((c) => {
         const P = resolvePeriod({ period: { preset: p }, compare: c });
-        ok(P.len > 0 && P.clen > 0 && P.ct < P.from && P.cf <= P.ct && P.to === T0, 'período ' + p + '/' + c + ' inválido: ' + JSON.stringify(P));
-        if (c === 'mes' && p !== 'month' && p !== '90d') ok(P.clen <= P.len + 3, 'mês anterior de ' + p + ' com ' + P.clen + ' dias');
-        if (c === 'mes' && p === 'month') ok(dIso(P.cf).slice(8) === '01' && P.ct < P.from && P.clen <= P.len, 'Mês atual compara com os mesmos dias do mês anterior');
-        if (c === 'ant') ok(P.clen === P.len, 'período anterior com o mesmo tamanho');
+        ok(P.len > 0 && P.ct < P.from && P.cf <= P.ct && P.to === T0 && P.ct - P.cf === P.to - P.from, 'período ' + p + '/' + c + ' inválido: ' + JSON.stringify({ from: P.from, to: P.to, cf: P.cf, ct: P.ct }));
+        ok((P.from - P.cf) % 7 === 0 && wdOf(P.cf) === wdOf(P.from), 'período ' + p + '/' + c + ': comparação no mesmo dia da semana');
+        ok(P.clen === P.eqPrev.length && P.eqCur.length === P.eqPrev.length && P.clen <= P.len, 'período ' + p + '/' + c + ': dias equivalentes em pares');
+        ok(P.eqCur.concat(P.eqPrev).every((t) => wdOf(t) !== 0 && !ehFeriado(t)), 'período ' + p + '/' + c + ': sem domingo nem feriado na comparação');
       }));
-      // 3b) "Mês anterior" = os MESMOS DIAS um mês antes (dia limitado ao fim do mês); hoje continua dentro do período
+      // 3b) "Mês anterior" = os mesmos dias da semana 4 semanas antes (5 se o período passa de 28 dias); hoje continua dentro
       const caso = (hoje, preset, de, ate, msg, per) => {
         const P = resolvePeriod({ period: Object.assign({ preset: preset }, per || {}), compare: 'mes' }, dIdx(hoje));
         ok(dIso(P.cf) === de && dIso(P.ct) === ate, msg + ': esperado ' + de + ' a ' + ate + ', veio ' + dIso(P.cf) + ' a ' + dIso(P.ct));
         ok(P.ct < P.from, msg + ': comparação encosta no período');
         if (!per) ok(P.to === dIdx(hoje), msg + ': hoje fica dentro do período');
-        ok(/^mesmos dias do mês anterior/.test(P.cmpLabel), msg + ': rótulo "' + P.cmpLabel + '"');
+        ok(/^mesmos dias da semana do mês anterior/.test(P.cmpLabel), msg + ': rótulo "' + P.cmpLabel + '"');
       };
-      caso('2026-12-05', 'month', '2026-11-01', '2026-11-05', 'Mês atual 01/12–05/12');
-      caso('2026-12-01', 'month', '2026-11-01', '2026-11-01', 'Mês atual no dia 1');
-      caso('2026-03-31', 'month', '2026-02-01', '2026-02-28', 'Mês atual 01/03–31/03 (fevereiro de 28 dias)');
-      caso('2028-03-31', 'month', '2028-02-01', '2028-02-29', 'Mês atual 01/03–31/03 (ano bissexto)');
-      caso('2026-03-29', 'month', '2026-02-01', '2026-02-28', 'Mês atual 01/03–29/03 (passa do fim de fevereiro)');
-      caso('2026-05-31', 'month', '2026-04-01', '2026-04-30', 'Mês atual 01/05–31/05 (abril de 30 dias)');
-      caso('2026-01-15', 'month', '2025-12-01', '2025-12-15', 'Mês atual em janeiro volta para dezembro do ano anterior');
-      caso('2026-12-10', '7d', '2026-11-04', '2026-11-10', '7 dias');
-      caso('2026-03-30', '7d', '2026-02-24', '2026-02-28', '7 dias no fim de março');
-      caso('2026-12-01', 'x', '2026-10-01', '2026-10-30', 'Personalizado 01/11–30/11', { preset: 'custom', from: '2026-11-01', to: '2026-11-30' });
-      caso('2026-12-01', 'x', '2026-01-28', '2026-02-27', 'Personalizado 28/02–31/03', { preset: 'custom', from: '2026-02-28', to: '2026-03-31' });
+      caso('2026-12-05', 'month', '2026-11-03', '2026-11-07', 'Mês atual 01/12–05/12');
+      caso('2026-12-03', 'month', '2026-11-03', '2026-11-05', 'Mês atual 01–03/12 (ter–qui) contra ter–qui, não 01–03/11 (dom, Finados, ter)');
+      caso('2026-03-31', 'month', '2026-01-25', '2026-02-24', 'Mês atual 01/03–31/03 (5 semanas antes)');
+      caso('2026-01-15', 'month', '2025-12-04', '2025-12-18', 'Mês atual em janeiro volta para dezembro do ano anterior');
+      caso('2026-12-10', '7d', '2026-11-06', '2026-11-12', '7 dias');
+      caso('2026-12-01', 'x', '2026-09-27', '2026-10-26', 'Personalizado 01/11–30/11', { preset: 'custom', from: '2026-11-01', to: '2026-11-30' });
       const ant = resolvePeriod({ period: { preset: 'month' }, compare: 'ant' }, dIdx('2026-03-31'));
-      ok(dIso(ant.cf) === '2026-01-29' && dIso(ant.ct) === '2026-02-28', 'Período anterior de 31 dias continua igual (' + dIso(ant.cf) + ' a ' + dIso(ant.ct) + ')');
+      ok(dIso(ant.cf) === '2026-01-25' && dIso(ant.ct) === '2026-02-24', 'Período anterior de 31 dias volta 5 semanas (' + dIso(ant.cf) + ' a ' + dIso(ant.ct) + ')');
+      // 3b') pares sem domingo nem feriado; poucos dias = sem variação
+      {
+        const P = resolvePeriod({ period: { preset: 'custom', from: '2026-11-30', to: '2026-12-02' }, compare: 'mes' }, dIdx('2026-12-03'));
+        ok(dIso(P.cf) === '2026-11-02' && !P.eqCur.includes(dIdx('2026-11-30')), 'segunda 30/11 sai: o par é 02/11, Finados');
+        ok(P.eqCur.length === 2 && !P.cmpOk, 'só 2 dias equivalentes (mínimo ' + P.minDiasCmp + '): variação sem dado');
+        const dom = resolvePeriod({ period: { preset: 'custom', from: '2026-11-29', to: '2026-12-05' }, compare: 'ant' }, dIdx('2026-12-06'));
+        ok(!dom.eqCur.includes(dIdx('2026-11-29')) && dom.eqCur.length === 6, 'domingo sai dos dois lados (' + dom.eqCur.length + ' dias)');
+        ok(ehFeriado(dIdx('2026-02-17')) && ehFeriado(dIdx('2026-04-03')) && ehFeriado(dIdx('2026-06-04')) && ehFeriado(dIdx('2026-11-20')) && !ehFeriado(dIdx('2026-11-03')), 'feriados: Carnaval, Sexta-feira Santa, Corpus Christi e Consciência Negra');
+      }
       // 3c) saudação do topo pelo horário de Brasília
       [['08:00', 'Bom dia'], ['14:59', 'Bom dia'], ['15:00', 'Boa tarde'], ['20:59', 'Boa tarde'], ['21:00', 'Boa noite'], ['07:59', 'Boa noite'], ['02:00', 'Boa noite']]
         .forEach(([hz, esp]) => { const g = saudacao(new Date('2026-12-01T' + hz + ':00Z')); ok(g === esp, 'saudação às ' + hz + ' UTC: ' + g + ' (esperado ' + esp + ')'); });
@@ -569,7 +573,16 @@ async function calculos() {
           perto(ed, st.econ, def.id + ': economia dia a dia = dos meses', 1e-6);
           perto(st.weeks[st.weeks.length - 1].cumI, st.inv, def.id + ': investimento das semanas = dos meses', 1e-6);
           perto(st.days.reduce((s, x) => s + x.inv, 0), st.inv, def.id + ': investimento dia a dia = dos meses', 1e-6);
-          const all = metrics(def.id, ST, st.ps, T0); perto(all.km / B.base - all.l, st.months.reduce((s, m) => s + m.lit, 0), def.id + ': litros economizados desde o início');
+          const rs = validRecs(def.id, ST).filter((r) => r.t >= st.ps);
+          perto(litBase(rs, B.veh).lit, st.months.reduce((s, m) => s + m.lit, 0), def.id + ': litros economizados desde o início (cada veículo contra a própria base)');
+          // linha de base: o primeiro mês cheio, por veículo, com o mínimo de km
+          const mi = new Date(B.pIni[0] * DAY), mf = new Date((B.pIni[1] + 1) * DAY);
+          ok(mi.getUTCDate() === 1 && mf.getUTCDate() === 1 && B.pIni[0] >= st.ps, def.id + ': linha de base é um mês cheio depois do início (' + dIso(B.pIni[0]) + ' a ' + dIso(B.pIni[1]) + ')');
+          const fm = metrics(def.id, ST, B.pIni[0], B.pIni[1]);
+          ok(Object.keys(B.veh).every((id) => fm.byVeh[id] && fm.byVeh[id].km >= ST.rules.minKmBase && Math.abs(fm.byVeh[id].kmpl - B.veh[id]) < 1e-9), def.id + ': base de cada veículo = o consumo dele no mês de base');
+          // a economia do período (C.ec) é a soma das contribuições dos veículos (gainsLosses)
+          const ec = econOf(cur, price), gl = gainsLosses(cur, null, price);
+          perto(gl.reduce((s, g) => s + g.liters, 0), ec.lit, def.id + ': economia do período = soma dos veículos', 1e-6);
         }
         // 6) filtro por veículo não reaproveita o cache de outro veículo
         const ids = Object.keys(cur.byVeh).slice(0, 2);
